@@ -447,6 +447,15 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       canActivatePesticide, activatePesticide,
       getPesticideCooldownRemaining: () => pesticideCooldownRemaining,
       renderBarksAbilitiesSection,
+      // Fertilizer (Barks Shop item 2, piece 3 of the Barks feature): lets
+      // a test drive the real click-to-target flow (handleCanvasTap) and
+      // the actual attack-cadence math (updateTowerAttack, via update())
+      // directly, same convention as everything else in this file.
+      FERTILIZER_SPEED_MULTIPLIER, FERTILIZER_DURATION_ROUNDS,
+      canActivateFertilizer, applyFertilizer, isFertilizerActive,
+      getFertilizerTargeting: () => fertilizerTargeting,
+      setFertilizerTargeting: (value) => { fertilizerTargeting = value; },
+      setRound: (value) => { round = value; },
     };
     `,
     context

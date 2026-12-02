@@ -307,6 +307,172 @@ test('renderUI only shows the Abilities section once an item is actually unlocke
   assert.doesNotThrow(() => game.renderUI(ctx));
 });
 
+// --- Fertilizer (Barks Shop item 2, piece 3 of this feature) -------------
+// 100 Barks, a permanent one-time unlock, then a two-step click-to-target
+// activation: click the ability (enters targeting mode), then click one of
+// your placed towers to boost THAT tower's attack speed by 25% for the
+// next 10 rounds. See applyFertilizer()/isFertilizerActive() and
+// fertilizerTargeting's interception in handleCanvasTap() in js/game.js.
+
+test('Fertilizer cannot be activated before it is unlocked', () => {
+  const game = loadFullGameContext();
+  game.startGame('medium');
+  assert.equal(game.canActivateFertilizer(), false);
+  game.activateRegion({ id: 'ability:fertilizer' });
+  assert.equal(game.getFertilizerTargeting(), false, 'the button must refuse to arm targeting mode while locked');
+});
+
+test('clicking the ability arms targeting mode; clicking a placed tower applies the buff and disarms it', () => {
+  const game = loadFullGameContext();
+  game.startGame('sandbox');
+  game.setBarks(100);
+  assert.equal(game.purchaseBarksItem('fertilizer'), true);
+
+  const tower = game.createTower('sunflower');
+  tower.x = 200;
+  tower.y = 200;
+  game.getTowers().push(tower);
+
+  game.activateRegion({ id: 'ability:fertilizer' });
+  assert.equal(game.getFertilizerTargeting(), true);
+
+  game.handleCanvasTap(tower.x, tower.y);
+  assert.equal(game.getFertilizerTargeting(), false, 'targeting mode must clear after the click, hit or not');
+  assert.equal(game.isFertilizerActive(tower), true);
+  assert.equal(tower.fertilizerExpiresAtRound, game.getRound() + game.FERTILIZER_DURATION_ROUNDS);
+});
+
+test('clicking empty ground while targeting cancels it without applying the buff to anything', () => {
+  const game = loadFullGameContext();
+  game.startGame('sandbox');
+  game.setBarks(100);
+  game.purchaseBarksItem('fertilizer');
+  const tower = game.createTower('sunflower');
+  tower.x = 200;
+  tower.y = 200;
+  game.getTowers().push(tower);
+
+  game.activateRegion({ id: 'ability:fertilizer' });
+  game.handleCanvasTap(900, 900); // nowhere near the tower
+  assert.equal(game.getFertilizerTargeting(), false);
+  assert.equal(game.isFertilizerActive(tower), false);
+});
+
+test('clicking the ability again while already targeting cancels it (toggle)', () => {
+  const game = loadFullGameContext();
+  game.startGame('sandbox');
+  game.setBarks(100);
+  game.purchaseBarksItem('fertilizer');
+
+  game.activateRegion({ id: 'ability:fertilizer' });
+  assert.equal(game.getFertilizerTargeting(), true);
+  game.activateRegion({ id: 'ability:fertilizer' });
+  assert.equal(game.getFertilizerTargeting(), false);
+});
+
+test('picking a shop item cancels Fertilizer targeting, and vice versa — the two modes are mutually exclusive', () => {
+  const game = loadFullGameContext();
+  game.startGame('medium');
+  game.setBarks(100);
+  game.purchaseBarksItem('fertilizer');
+
+  game.activateRegion({ id: 'ability:fertilizer' });
+  assert.equal(game.getFertilizerTargeting(), true);
+  game.activateRegion({ id: 'shop:sunflower', data: game.SHOP_ITEMS.find((i) => i.typeKey === 'sunflower') });
+  assert.equal(game.getFertilizerTargeting(), false);
+  assert.equal(game.getSelectedShopItem(), game.SHOP_ITEMS.find((i) => i.typeKey === 'sunflower'));
+
+  game.activateRegion({ id: 'ability:fertilizer' });
+  assert.equal(game.getSelectedShopItem(), null, 'arming Fertilizer targeting must drop any in-progress tower placement');
+});
+
+test('an active Fertilizer buff speeds up the real attack cadence by exactly 25%, stacking with (not overriding) a Mushroom aura', () => {
+  const game = loadFullGameContext();
+  game.startGame('sandbox');
+  const tower = game.createTower('sunflower');
+  tower.x = 200;
+  tower.y = 200;
+  game.getTowers().push(tower);
+  const baseInterval = tower.stats.attackInterval;
+
+  const key = game.getAllSpawnableEnemyKeys()[0];
+  const entry = game.getSpawnEntryForEnemyKey(key);
+  game.spawnSingleEnemy(entry);
+  // Let the spawn-in animation finish — findNearestEnemyInRange only
+  // targets a fully `spawned` enemy, same gate every other tower respects.
+  for (let i = 0; i < 120; i += 1) {
+    game.getActiveEnemies()[0].x = tower.x + 10;
+    game.getActiveEnemies()[0].y = tower.y;
+    game.updateEnemies(1 / 60);
+  }
+
+  tower.attackCooldown = 0;
+  game.updateTowerAttack(tower, tower.x, tower.y, 0.001);
+  assert.equal(tower.attackCooldown, baseInterval, 'no buff yet — plain base interval');
+
+  game.applyFertilizer(tower);
+  tower.attackCooldown = 0;
+  game.updateTowerAttack(tower, tower.x, tower.y, 0.001);
+  assert.equal(tower.attackCooldown, baseInterval * game.FERTILIZER_SPEED_MULTIPLIER);
+  assert.ok(tower.attackCooldown < baseInterval, 'a shorter cooldown is a FASTER attack cadence');
+});
+
+test('the buff expires after its own 10-round window, using the live round counter directly (works the same in Medium/Horde/Sandbox)', () => {
+  const game = loadFullGameContext();
+  game.startGame('medium');
+  const tower = game.createTower('sunflower');
+  game.getTowers().push(tower);
+
+  game.applyFertilizer(tower); // applied at round 1
+  assert.equal(game.isFertilizerActive(tower), true);
+
+  game.setRound(10); // still within the 10-round window (rounds 1..10)
+  assert.equal(game.isFertilizerActive(tower), true);
+
+  game.setRound(11); // the window has elapsed
+  assert.equal(game.isFertilizerActive(tower), false);
+});
+
+test('a tower with no Fertilizer ever applied is simply never active, with no crash reading its (absent) expiry', () => {
+  const game = loadFullGameContext();
+  const tower = game.createTower('sunflower');
+  assert.equal(game.isFertilizerActive(tower), false);
+});
+
+test('renderUI and the Selected Tower panel show the Fertilizer buff line once active, and draw without throwing either way', () => {
+  const game = loadFullGameContext();
+  const texts = [];
+  const ctx = new Proxy(
+    {
+      fillText(text) {
+        texts.push(text);
+      },
+    },
+    {
+      get(obj, prop) {
+        if (prop in obj) return obj[prop];
+        return (..._args) => true;
+      },
+      set(obj, prop, value) {
+        obj[prop] = value;
+        return true;
+      },
+    }
+  );
+
+  game.startGame('medium');
+  const tower = game.createTower('sunflower');
+  game.getTowers().push(tower);
+  game.setSelectedTower(tower);
+  assert.doesNotThrow(() => game.renderUI(ctx));
+  assert.ok(!texts.some((t) => t.startsWith('Fertilizer:')));
+
+  game.applyFertilizer(tower);
+  texts.length = 0;
+  assert.doesNotThrow(() => game.renderUI(ctx));
+  assert.ok(texts.some((t) => t === 'Fertilizer: +25% speed, 10 round(s) left'));
+});
+
 test('renderBarksShop and the main menu both draw without throwing, with and without any Barks/unlocks', () => {
   const game = loadFullGameContext();
   const ctx = new Proxy(

@@ -541,6 +541,46 @@ function activatePesticide() {
   return true;
 }
 
+// Fertilizer (Barks Shop item 2 of 2, piece 3 of this feature): once
+// unlocked, a two-step click-to-target activation — click the ability
+// button (which enters "pick a tower" mode, see fertilizerTargeting below
+// and its handleCanvasTap() interception) then click one of your placed
+// towers to boost THAT tower's attack speed by 25% for the next 10 rounds.
+// No cost-per-use and no cooldown were specified (unlike Pesticide, which
+// explicitly has one) — it's reusable on any tower, any time, as many
+// times as the player likes; re-applying to the same tower just refreshes
+// its own 10-round window rather than stacking multiplicatively.
+const FERTILIZER_SPEED_MULTIPLIER = 1 / 1.25; // a 25% faster attack cadence = a 20% shorter interval
+const FERTILIZER_DURATION_ROUNDS = 10;
+
+// True while the player has clicked the Fertilizer button and is now
+// expected to click a placed tower to apply it to (or click empty
+// ground/anything else to cancel) — same "armed, waiting for a world
+// click" shape selectedShopItem already uses for tower placement, kept as
+// its own separate flag since the two targeting modes are mutually
+// exclusive (see activateRegion's 'shop:'/'ability:fertilizer' handlers)
+// rather than reusing selectedShopItem's own placement-specific logic.
+let fertilizerTargeting = false;
+
+function canActivateFertilizer() {
+  return gameState === 'playing' && isBarksItemUnlocked('fertilizer');
+}
+
+// `round + FERTILIZER_DURATION_ROUNDS` rather than a plain countdown
+// ticked on every round-advance call site: comparing directly against the
+// live `round` global works identically in every mode (Medium's
+// startNextRound(), Horde's own manual `round += 1`, even Sandbox where
+// round never advances at all — there the buff is simply permanent, the
+// same "no real consequences" spirit Sandbox already has elsewhere) with
+// no extra bookkeeping needed anywhere else.
+function applyFertilizer(tower) {
+  tower.fertilizerExpiresAtRound = round + FERTILIZER_DURATION_ROUNDS;
+}
+
+function isFertilizerActive(tower) {
+  return Boolean(tower.fertilizerExpiresAtRound) && round < tower.fertilizerExpiresAtRound;
+}
+
 // Every map the map-select screen can offer. The map editor (and the
 // custom/imported maps it produced) was removed — this now just lists the
 // built-ins, but stays its own function since renderMapSelect() already
@@ -585,6 +625,7 @@ function startGame(modeKey) {
   barksAwardedThisRun = false;
   barksAwardBanner = null;
   pesticideCooldownRemaining = 0;
+  fertilizerTargeting = false;
   money = STARTING_MONEY;
   playerHealth = PLAYER_STARTING_HEALTH;
   wildlife = createWildlifeSwarm(getActiveMap());
@@ -1102,6 +1143,10 @@ function updateTowerAttack(tower, x, y, deltaSeconds) {
   const auraIntervalMultiplier = (aura && aura.attackIntervalMultiplier) || 1;
   const auraDamageMultiplier = (aura && aura.damageMultiplier) || 1;
   const auraRangeMultiplier = (aura && aura.rangeMultiplier) || 1;
+  // Fertilizer (Barks Shop): stacks multiplicatively with a Mushroom aura's
+  // own attackIntervalMultiplier rather than overriding it — both are
+  // legitimate, independent speed sources.
+  const fertilizerIntervalMultiplier = isFertilizerActive(tower) ? FERTILIZER_SPEED_MULTIPLIER : 1;
 
   tower.target = findNearestEnemyInRange(x, y, tower.stats.range * auraRangeMultiplier);
   tower.attackFlash = Math.max(0, tower.attackFlash - deltaSeconds);
@@ -1125,7 +1170,7 @@ function updateTowerAttack(tower, x, y, deltaSeconds) {
       // Zombify chance already use for a projectile in flight.
       spawnProjectile(tower, tower.target, auraDamageMultiplier);
     }
-    tower.attackCooldown = tower.stats.attackInterval * auraIntervalMultiplier;
+    tower.attackCooldown = tower.stats.attackInterval * auraIntervalMultiplier * fertilizerIntervalMultiplier;
     tower.attackFlash = ATTACK_FLASH_DURATION;
   }
 
@@ -1948,7 +1993,7 @@ function render() {
     return;
   }
 
-  canvas.style.cursor = selectedShopItem ? 'crosshair' : 'default';
+  canvas.style.cursor = selectedShopItem || fertilizerTargeting ? 'crosshair' : 'default';
 
   ctx.fillStyle = '#10131a';
   ctx.fillRect(0, 0, logicalWidth, logicalHeight);
@@ -1986,6 +2031,15 @@ function render() {
   // adventureRoundCap unset, so this never shows up anywhere else.
   if (currentMode.adventureRoundCap) renderAdventureCountdown(ctx);
   renderBarksAwardBanner(ctx);
+  if (fertilizerTargeting) {
+    ctx.save();
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#aed581';
+    ctx.fillText('Click a tower to apply Fertilizer', WORLD_WIDTH / 2, 10);
+    ctx.restore();
+  }
 
   if (selectedShopItem && mouseX !== null && isWorldPoint(mouseX, mouseY)) {
     const buildable =
@@ -2473,6 +2527,9 @@ function renderSelectedTowerSection(ctx, x, width, startY) {
       `Roots: ${rootsText}`,
       `Thorn Shot: ${thornShotText}`,
     ];
+    if (isFertilizerActive(selectedTower)) {
+      lines.push(`Fertilizer: +25% speed, ${selectedTower.fertilizerExpiresAtRound - round} round(s) left`);
+    }
     y = uiDrawTextLines(ctx, lines, x, y, 14, '#ccc', '12px sans-serif') + 8;
   }
 
@@ -2817,7 +2874,7 @@ function renderWaveSection(ctx, x, width, startY) {
 // it's disabled, same "button IS the status readout" idea next-round's own
 // 'Wave in progress…' label already uses.
 function renderBarksAbilitiesSection(ctx, x, width, startY) {
-  if (!isBarksItemUnlocked('pesticide')) return startY;
+  if (!isBarksItemUnlocked('pesticide') && !isBarksItemUnlocked('fertilizer')) return startY;
 
   let y = startY;
   ctx.fillStyle = '#f0f0f0';
@@ -2839,6 +2896,20 @@ function renderBarksAbilitiesSection(ctx, x, width, startY) {
       hovered: Boolean(hoverRegion) && hoverRegion.id === 'ability:pesticide' && !onCooldown,
     });
     uiRegisterRegion('ability:pesticide', x, y, width, 30, {});
+    y += 38;
+  }
+
+  if (isBarksItemUnlocked('fertilizer')) {
+    uiDrawButton(ctx, {
+      x,
+      y,
+      w: width,
+      h: 30,
+      label: fertilizerTargeting ? 'Click a tower…' : 'Fertilizer (+25% speed, 10 rounds)',
+      state: 'accent',
+      hovered: Boolean(hoverRegion) && hoverRegion.id === 'ability:fertilizer',
+    });
+    uiRegisterRegion('ability:fertilizer', x, y, width, 30, {});
     y += 38;
   }
 
@@ -4128,6 +4199,12 @@ function getTooltipLines(region) {
       : [`Deals ${PESTICIDE_DAMAGE} damage to every enemy on the board.`, `Then a ${PESTICIDE_COOLDOWN}-second cooldown.`];
   }
 
+  if (region.id === 'ability:fertilizer') {
+    return fertilizerTargeting
+      ? ['Click a placed tower to apply it (or click elsewhere to cancel).']
+      : ['Click, then click a placed tower:', `+25% attack speed for ${FERTILIZER_DURATION_ROUNDS} rounds.`];
+  }
+
   return [];
 }
 
@@ -4137,6 +4214,7 @@ function activateRegion(region) {
   if (region.id.startsWith('shop:')) {
     const item = region.data;
     selectedShopItem = selectedShopItem === item ? null : item;
+    fertilizerTargeting = false; // mutually exclusive targeting modes
     return;
   }
 
@@ -4317,6 +4395,13 @@ function activateRegion(region) {
     return;
   }
 
+  if (region.id === 'ability:fertilizer') {
+    if (!canActivateFertilizer()) return;
+    fertilizerTargeting = !fertilizerTargeting; // click again to cancel
+    if (fertilizerTargeting) selectedShopItem = null; // mutually exclusive targeting modes
+    return;
+  }
+
   if (region.id === 'mapselect:back') {
     gameState = 'menu';
     return;
@@ -4369,6 +4454,17 @@ function findTowerAt(x, y) {
 // points inside the game world; panel taps go through activateRegion()
 // instead (see the click/touch handlers).
 function handleCanvasTap(x, y) {
+  if (fertilizerTargeting) {
+    // Any world click resolves targeting mode, whether or not it actually
+    // landed on a tower — clicking empty ground is how the player backs
+    // out without applying it to anything, same as there being no
+    // confirm/cancel button pair for this.
+    const targetTower = findTowerAt(x, y);
+    if (targetTower) applyFertilizer(targetTower);
+    fertilizerTargeting = false;
+    return;
+  }
+
   if (selectedShopItem) {
     const cost = getShopItemCost(selectedShopItem);
     if (!canAfford(cost)) return;
