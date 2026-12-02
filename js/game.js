@@ -513,6 +513,34 @@ function purchaseBarksItem(key) {
   return true;
 }
 
+// Pesticide (Barks Shop item 2 of 2, piece 2 of this feature): once
+// unlocked, activatable during any run — see the new "Abilities" panel
+// section (renderBarksAbilitiesSection) and its 'ability:pesticide'
+// activateRegion handler below — for a flat 5 damage to every enemy
+// currently on the board, then a 10-second cooldown before it can fire
+// again. Reset per-run by startGame(), ticked down every frame by update().
+const PESTICIDE_DAMAGE = 5;
+const PESTICIDE_COOLDOWN = 10; // seconds
+let pesticideCooldownRemaining = 0;
+
+function canActivatePesticide() {
+  return gameState === 'playing' && isBarksItemUnlocked('pesticide') && pesticideCooldownRemaining <= 0;
+}
+
+function activatePesticide() {
+  if (!canActivatePesticide()) return false;
+  // Goes through the same damageEnemy() choke point every other damage
+  // source does (no sourceTower — this isn't attributed to any tower's own
+  // totalDamageDealt) — any armor-shred/threshold interaction an enemy
+  // already has applies exactly as it would to a tower's hit, and
+  // update()'s own updateEnemies() call (already running every frame)
+  // picks up any kills/bounty the very next frame, same as it already does
+  // for every other damage source.
+  activeEnemies.forEach((enemy) => damageEnemy(enemy, PESTICIDE_DAMAGE));
+  pesticideCooldownRemaining = PESTICIDE_COOLDOWN;
+  return true;
+}
+
 // Every map the map-select screen can offer. The map editor (and the
 // custom/imported maps it produced) was removed — this now just lists the
 // built-ins, but stays its own function since renderMapSelect() already
@@ -556,6 +584,7 @@ function startGame(modeKey) {
   round = 1;
   barksAwardedThisRun = false;
   barksAwardBanner = null;
+  pesticideCooldownRemaining = 0;
   money = STARTING_MONEY;
   playerHealth = PLAYER_STARTING_HEALTH;
   wildlife = createWildlifeSwarm(getActiveMap());
@@ -1794,6 +1823,7 @@ function update(deltaSeconds) {
   updateConsumedTowerEffects(deltaSeconds);
   updateFloatingTexts(deltaSeconds);
   updateBarksAwardBanner(deltaSeconds);
+  if (pesticideCooldownRemaining > 0) pesticideCooldownRemaining = Math.max(0, pesticideCooldownRemaining - deltaSeconds);
 
   // Horde Mode has no wave boundary to auto-continue across — it paces
   // itself independently of autoContinue/activeEnemies, via its own timer.
@@ -2775,6 +2805,42 @@ function renderWaveSection(ctx, x, width, startY) {
   ctx.font = '11px sans-serif';
   ctx.fillText(`Seed: ${GAME_SEED}`, x, y);
   y += 16;
+
+  return y;
+}
+
+// Barks-purchased in-run abilities (new, piece 2 of the Barks feature):
+// only takes up panel space once the player owns at least one — most
+// players, who've bought nothing yet, see no change to the panel's
+// existing layout at all. Each owned ability gets its own activation
+// button; the cooldown counts down right on the button label itself while
+// it's disabled, same "button IS the status readout" idea next-round's own
+// 'Wave in progress…' label already uses.
+function renderBarksAbilitiesSection(ctx, x, width, startY) {
+  if (!isBarksItemUnlocked('pesticide')) return startY;
+
+  let y = startY;
+  ctx.fillStyle = '#f0f0f0';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('Abilities', x, y);
+  y += 22;
+
+  if (isBarksItemUnlocked('pesticide')) {
+    const onCooldown = pesticideCooldownRemaining > 0;
+    uiDrawButton(ctx, {
+      x,
+      y,
+      w: width,
+      h: 30,
+      label: onCooldown ? `Pesticide — ${Math.ceil(pesticideCooldownRemaining)}s` : `Pesticide (${PESTICIDE_DAMAGE} dmg, all enemies)`,
+      state: onCooldown ? 'disabled' : 'accent',
+      hovered: Boolean(hoverRegion) && hoverRegion.id === 'ability:pesticide' && !onCooldown,
+    });
+    uiRegisterRegion('ability:pesticide', x, y, width, 30, {});
+    y += 38;
+  }
 
   return y;
 }
@@ -3957,10 +4023,11 @@ function renderUI(ctx) {
   y = renderShopSection(ctx, contentX, contentWidth, y);
   y = renderSelectedTowerSection(ctx, contentX, contentWidth, y);
   if (currentMode && currentMode.sandbox) {
-    renderSandboxSpawnSection(ctx, contentX, contentWidth, y);
+    y = renderSandboxSpawnSection(ctx, contentX, contentWidth, y);
   } else {
-    renderWaveSection(ctx, contentX, contentWidth, y);
+    y = renderWaveSection(ctx, contentX, contentWidth, y);
   }
+  renderBarksAbilitiesSection(ctx, contentX, contentWidth, y);
 
   const tooltipRegion = getActiveTooltipRegion();
   if (tooltipRegion) {
@@ -4053,6 +4120,12 @@ function getTooltipLines(region) {
   if (region.id.startsWith('barksshop:buy:')) {
     const item = region.data.item;
     return [item.name, `$${item.cost}`, ...uiWrapText(ctx, item.description, 220)];
+  }
+
+  if (region.id === 'ability:pesticide') {
+    return pesticideCooldownRemaining > 0
+      ? [`Recharging — ${Math.ceil(pesticideCooldownRemaining)}s left.`]
+      : [`Deals ${PESTICIDE_DAMAGE} damage to every enemy on the board.`, `Then a ${PESTICIDE_COOLDOWN}-second cooldown.`];
   }
 
   return [];
@@ -4236,6 +4309,11 @@ function activateRegion(region) {
 
   if (region.id.startsWith('barksshop:buy:')) {
     purchaseBarksItem(region.data.item.key);
+    return;
+  }
+
+  if (region.id === 'ability:pesticide') {
+    activatePesticide();
     return;
   }
 

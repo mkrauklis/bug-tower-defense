@@ -439,6 +439,14 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       getBarksAwardedThisRun: () => barksAwardedThisRun,
       getBarksAwardBanner: () => barksAwardBanner,
       BARKS_SHOP_ITEMS, isBarksItemUnlocked, purchaseBarksItem,
+      // Pesticide (Barks Shop item 1, piece 2 of the Barks feature): lets a
+      // test drive the actual activation/cooldown logic directly and read
+      // its own per-run cooldown state, same convention as every other
+      // mutable top-level binding's getter above.
+      PESTICIDE_DAMAGE, PESTICIDE_COOLDOWN,
+      canActivatePesticide, activatePesticide,
+      getPesticideCooldownRemaining: () => pesticideCooldownRemaining,
+      renderBarksAbilitiesSection,
     };
     `,
     context
