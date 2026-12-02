@@ -350,6 +350,169 @@ function recordDefeatedEnemy(enemyKey) {
   menuTrophyEnemies = null; // invalidate — the main menu's trophy trail rebuilds next time it's shown
 }
 
+// Barks (new feature, relayed from the peer session): a second currency,
+// separate from in-run `money` — persists across sessions the same way
+// defeatedEnemyKeys does above (localStorage, wrapped in try/catch so a
+// private-browsing tab or blocked storage can't crash the game, it just
+// won't remember between visits), and is spent in its own Barks Shop
+// (BARKS_SHOP_ITEMS below) on permanent, account-wide unlocks rather than
+// anything tied to a single run.
+const BARKS_STORAGE_KEY = 'bugTowerDefense.barks';
+const BARKS_UNLOCKS_STORAGE_KEY = 'bugTowerDefense.barksUnlocks';
+
+function loadBarks() {
+  try {
+    const raw = localStorage.getItem(BARKS_STORAGE_KEY);
+    const parsed = raw === null ? 0 : JSON.parse(raw);
+    return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : 0;
+  } catch (error) {
+    return 0;
+  }
+}
+
+function saveBarks() {
+  try {
+    localStorage.setItem(BARKS_STORAGE_KEY, JSON.stringify(barks));
+  } catch (error) {
+    // Nothing to do — this run just won't persist.
+  }
+}
+
+let barks = loadBarks();
+
+function loadBarksUnlocks() {
+  try {
+    const raw = localStorage.getItem(BARKS_UNLOCKS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch (error) {
+    return new Set();
+  }
+}
+
+function saveBarksUnlocks() {
+  try {
+    localStorage.setItem(BARKS_UNLOCKS_STORAGE_KEY, JSON.stringify([...barksUnlocks]));
+  } catch (error) {
+    // Nothing to do — this run just won't persist.
+  }
+}
+
+let barksUnlocks = loadBarksUnlocks();
+
+// How many Barks a map/mode's own "level clear" (see BARKS_MILESTONE_ROUND
+// below) awards, scaled by that map's existing Easy/Medium/Hard difficulty
+// tier (MAP_DIFFICULTY_MULTIPLIER, enemies.js) — keyed by terrain rather
+// than by GAME_MODES key, since the award is about which MAP was cleared,
+// not which mode it was cleared in. Deep Forest (Easy) is the floor, the
+// Hard-tier ocean/tundra/volcano/deepSea terrains the ceiling, Medium-tier
+// marsh/desert/caves interpolated between them, and hollow (The Hollow
+// Event) set a notch above the hardest regular map given its length and
+// real round-50 boss fight.
+const BARKS_AWARD_BY_TERRAIN = {
+  forest: 10,
+  marsh: 35,
+  desert: 35,
+  caves: 35,
+  ocean: 100,
+  tundra: 100,
+  volcano: 100,
+  deepSea: 100,
+  hollow: 120,
+};
+
+function getBarksAwardForTerrain(terrain) {
+  return BARKS_AWARD_BY_TERRAIN[terrain] || 0;
+}
+
+// Most maps are endless with no existing "victory" condition — only The
+// Hollow Event has one (round 50, see adventureRoundCap above). Rather than
+// giving every mode that same round-cap-ends-the-run treatment (which would
+// break the deliberate "Medium mode never ends" behavior locked in by
+// test/the-hollow-event.test.js), "beating a level" for Barks purposes is
+// defined as a separate, additive milestone: the first time an ordinary
+// run's round reaches BARKS_MILESTONE_ROUND with the board fully clear, it
+// grants Barks and shows a transient on-screen banner — see the dedicated
+// check in update() — without ever touching gameState, so every mode that
+// isn't The Hollow Event keeps climbing past round 50 exactly as before.
+const BARKS_MILESTONE_ROUND = 50;
+const BARKS_BANNER_DURATION = 3; // seconds the "+N Barks" HUD banner stays up
+
+// Guards against re-awarding every single frame once round >= 50 with an
+// empty board (which stays true for many frames in an endless mode) — reset
+// on every new run by startGame().
+let barksAwardedThisRun = false;
+let barksAwardBanner = null; // { amount, remaining } while the HUD banner is showing
+
+function awardLevelCompleteBarks() {
+  if (barksAwardedThisRun) return 0;
+  barksAwardedThisRun = true;
+  const amount = getBarksAwardForTerrain(getActiveMap().terrain);
+  if (amount <= 0) return 0;
+  barks += amount;
+  saveBarks();
+  barksAwardBanner = { amount, remaining: BARKS_BANNER_DURATION };
+  return amount;
+}
+
+function updateBarksAwardBanner(deltaSeconds) {
+  if (!barksAwardBanner) return;
+  barksAwardBanner.remaining -= deltaSeconds;
+  if (barksAwardBanner.remaining <= 0) barksAwardBanner = null;
+}
+
+function renderBarksAwardBanner(ctx) {
+  if (!barksAwardBanner) return;
+  ctx.save();
+  ctx.font = 'bold 18px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.shadowColor = 'rgba(255, 213, 79, 0.8)';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = '#ffd54f';
+  ctx.fillText(`+${barksAwardBanner.amount} Barks!`, WORLD_WIDTH / 2, 34);
+  ctx.restore();
+}
+
+// The Barks Shop's own catalog — 2 items for now (direct request, relayed
+// from the peer session). Both are permanent, one-time unlocks (not
+// consumed on use): once bought, the ability is available to activate in
+// every future run, any number of times, same as how an upgrade-path
+// unlock behaves. Piece 1 (this commit) only wires up the currency/shop
+// plumbing — the actual in-run activation behavior for each (Pesticide's
+// board-wide damage pulse + cooldown, Fertilizer's click-a-tower attack-
+// speed buff) lands in its own follow-up piece.
+const BARKS_SHOP_ITEMS = [
+  {
+    key: 'pesticide',
+    name: 'Pesticide',
+    cost: 50,
+    description: 'Activatable in any run: deals 5 damage to every enemy on the board, then a 10-second cooldown.',
+  },
+  {
+    key: 'fertilizer',
+    name: 'Fertilizer',
+    cost: 100,
+    description: 'Activatable in any run: click a placed tower to boost its attack speed by 25% for the next 10 rounds.',
+  },
+];
+
+function isBarksItemUnlocked(key) {
+  return barksUnlocks.has(key);
+}
+
+function purchaseBarksItem(key) {
+  const item = BARKS_SHOP_ITEMS.find((entry) => entry.key === key);
+  if (!item) return false;
+  if (barksUnlocks.has(key)) return false;
+  if (barks < item.cost) return false;
+  barks -= item.cost;
+  barksUnlocks.add(key);
+  saveBarks();
+  saveBarksUnlocks();
+  return true;
+}
+
 // Every map the map-select screen can offer. The map editor (and the
 // custom/imported maps it produced) was removed — this now just lists the
 // built-ins, but stays its own function since renderMapSelect() already
@@ -391,6 +554,8 @@ function startGame(modeKey) {
   lanternfishTriggeredRound = 0;
   projectiles = [];
   round = 1;
+  barksAwardedThisRun = false;
+  barksAwardBanner = null;
   money = STARTING_MONEY;
   playerHealth = PLAYER_STARTING_HEALTH;
   wildlife = createWildlifeSwarm(getActiveMap());
@@ -421,10 +586,11 @@ function triggerGameOver() {
 // shape as gameOverStats above, for the dedicated victory screen reached
 // once round 50's own wave (The Hollow Crow) is fully cleared — see the
 // round-cap check in update() for where this actually fires.
-let stageCompleteStats = { round: 0, modeName: '' };
+let stageCompleteStats = { round: 0, modeName: '', barksAwarded: 0 };
 
 function triggerStageComplete() {
-  stageCompleteStats = { round, modeName: currentMode ? currentMode.name : '' };
+  const barksAwarded = awardLevelCompleteBarks();
+  stageCompleteStats = { round, modeName: currentMode ? currentMode.name : '', barksAwarded };
   gameState = 'stageComplete';
 }
 
@@ -1627,6 +1793,7 @@ function update(deltaSeconds) {
   updateProjectiles(deltaSeconds);
   updateConsumedTowerEffects(deltaSeconds);
   updateFloatingTexts(deltaSeconds);
+  updateBarksAwardBanner(deltaSeconds);
 
   // Horde Mode has no wave boundary to auto-continue across — it paces
   // itself independently of autoContinue/activeEnemies, via its own timer.
@@ -1653,6 +1820,15 @@ function update(deltaSeconds) {
   if (currentMode.adventureRoundCap && round >= currentMode.adventureRoundCap && activeEnemies.length === 0) {
     triggerStageComplete();
     return;
+  }
+
+  // Barks milestone (new feature, relayed from the peer session): the
+  // additive, non-run-ending "beating a level" trigger described above
+  // BARKS_MILESTONE_ROUND's own declaration. Horde Mode is naturally
+  // excluded too — it already `return`ed above, since it has no discrete
+  // "wave cleared" moment to hook (enemies never stop coming).
+  if (!currentMode.sandbox && !currentMode.adventureRoundCap && round >= BARKS_MILESTONE_ROUND && activeEnemies.length === 0) {
+    awardLevelCompleteBarks();
   }
 
   // Fires exactly once per clear: the instant activeEnemies hits 0 (the
@@ -1737,6 +1913,7 @@ function render() {
     else if (gameState === 'modeSelect') renderModeSelect(ctx);
     else if (gameState === 'stageComplete') renderStageComplete(ctx);
     else if (gameState === 'hollowSplash') renderHollowSplash(ctx);
+    else if (gameState === 'barksShop') renderBarksShop(ctx);
     else renderGameOver(ctx);
     return;
   }
@@ -1778,6 +1955,7 @@ function render() {
   // The Hollow Event ("Adventures") only — every other mode/map leaves
   // adventureRoundCap unset, so this never shows up anywhere else.
   if (currentMode.adventureRoundCap) renderAdventureCountdown(ctx);
+  renderBarksAwardBanner(ctx);
 
   if (selectedShopItem && mouseX !== null && isWorldPoint(mouseX, mouseY)) {
     const buildable =
@@ -2704,7 +2882,7 @@ function renderSandboxSpawnSection(ctx, x, width, startY) {
 // 'hollowSplash' (see renderHollowSplash below) joins this set too — the
 // Hollow Event's own title/cover screen, shown between clicking
 // "Adventures" on the main menu and the run itself actually starting.
-const MENU_STATES = new Set(['menu', 'mapSelect', 'modeSelect', 'gameOver', 'stageComplete', 'hollowSplash']);
+const MENU_STATES = new Set(['menu', 'mapSelect', 'modeSelect', 'gameOver', 'stageComplete', 'hollowSplash', 'barksShop']);
 const MENU_MODE_ORDER = ['medium', 'horde', 'sandbox'];
 
 // `skipBackground` lets renderMenu() paint its own forest-trail backdrop
@@ -2952,6 +3130,10 @@ function renderMenu(ctx) {
     // activateRegion()'s own 'start:adventure' handler — the internal id
     // is unchanged, only the on-screen label/styling moved.
     { id: 'start:adventure', label: 'Events', description: 'A single special event stage: The Hollow Event.', accent: '#ff6e14', fancy: true },
+    // Barks Shop (new feature, relayed from the peer session): the menu
+    // entry giving access to the persistent second-currency shop — see
+    // BARKS_SHOP_ITEMS/purchaseBarksItem above and renderBarksShop below.
+    { id: 'start:barksShop', label: 'Barks Shop', description: `Spend Barks on permanent unlocks. You have ${barks} Barks.`, accent: '#ffd54f' },
   ].forEach((entry, i) => {
     const y = startY + i * (buttonHeight + gap);
     const hovered = hoverRegion && hoverRegion.id === entry.id;
@@ -3626,6 +3808,14 @@ function renderStageComplete(ctx) {
     `${stageCompleteStats.modeName} complete — The Hollow Crow has fallen at round ${stageCompleteStats.round}.`
   );
 
+  if (stageCompleteStats.barksAwarded > 0) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#ffd54f';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(`+${stageCompleteStats.barksAwarded} Barks`, logicalWidth / 2, 112);
+  }
+
   const buttonWidth = Math.min(300, logicalWidth - 40);
   const y = 220;
   const x = logicalWidth / 2 - buttonWidth / 2;
@@ -3640,6 +3830,79 @@ function renderStageComplete(ctx) {
     hovered: Boolean(hoverRegion) && hoverRegion.id === 'stagecomplete:menu',
   });
   uiRegisterRegion('stagecomplete:menu', x, y, buttonWidth, 36, {});
+
+  drawMenuTooltip(ctx);
+}
+
+// The Barks Shop (new feature, relayed from the peer session): a plain,
+// full-screen menu list (same drawMenuTitle/uiDrawButton/uiRegisterRegion
+// pattern as every other menu-ish screen in this file) offering each
+// BARKS_SHOP_ITEMS entry as its own row — bought/unaffordable states use
+// uiDrawButton's existing 'disabled' palette rather than inventing a new
+// one, same as every other gated button elsewhere in the panel.
+function renderBarksShop(ctx) {
+  uiBeginFrame();
+  drawMenuTitle(ctx, 'Barks Shop', `You have ${barks} Barks.`);
+
+  const rowWidth = Math.min(460, logicalWidth - 40);
+  const rowHeight = 86;
+  const gap = 16;
+  const startY = 130;
+  const x = logicalWidth / 2 - rowWidth / 2;
+  const buttonWidth = 110;
+  const buttonHeight = 32;
+
+  BARKS_SHOP_ITEMS.forEach((item, i) => {
+    const y = startY + i * (rowHeight + gap);
+    const owned = isBarksItemUnlocked(item.key);
+    const affordable = barks >= item.cost;
+
+    uiRoundRect(ctx, x, y, rowWidth, rowHeight, 8);
+    ctx.fillStyle = '#1a1e26';
+    ctx.fill();
+    uiButtonBevel(ctx, x, y, rowWidth, rowHeight, 8);
+    ctx.strokeStyle = '#3a4050';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#f0f0f0';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(item.name, x + 16, y + 12);
+
+    ctx.font = '12px sans-serif';
+    const lines = uiWrapText(ctx, item.description, rowWidth - buttonWidth - 48);
+    uiDrawTextLines(ctx, lines, x + 16, y + 34, 15, '#aaa', '12px sans-serif');
+
+    const buttonX = x + rowWidth - buttonWidth - 16;
+    const buttonY = y + rowHeight / 2 - buttonHeight / 2;
+    const regionId = `barksshop:buy:${item.key}`;
+    uiDrawButton(ctx, {
+      x: buttonX,
+      y: buttonY,
+      w: buttonWidth,
+      h: buttonHeight,
+      label: owned ? 'Owned' : `$${item.cost}`,
+      state: owned || !affordable ? 'disabled' : 'accent',
+      hovered: Boolean(hoverRegion) && hoverRegion.id === regionId,
+    });
+    if (!owned) uiRegisterRegion(regionId, buttonX, buttonY, buttonWidth, buttonHeight, { item });
+  });
+
+  const backWidth = Math.min(300, logicalWidth - 40);
+  const backY = startY + BARKS_SHOP_ITEMS.length * (rowHeight + gap) + 10;
+  const backX = logicalWidth / 2 - backWidth / 2;
+  uiDrawButton(ctx, {
+    x: backX,
+    y: backY,
+    w: backWidth,
+    h: 36,
+    label: '← Back to Menu',
+    state: 'default',
+    hovered: Boolean(hoverRegion) && hoverRegion.id === 'barksshop:menu',
+  });
+  uiRegisterRegion('barksshop:menu', backX, backY, backWidth, 36, {});
 
   drawMenuTooltip(ctx);
 }
@@ -3785,6 +4048,12 @@ function getTooltipLines(region) {
   if (region.id === 'hollowsplash:menu') return ['Back to the main menu.'];
   if (region.id === 'gameover:menu') return ['Back to the main menu.'];
   if (region.id === 'stagecomplete:menu') return ['Back to the main menu.'];
+  if (region.id === 'start:barksShop') return ['Spend Barks on permanent unlocks.'];
+  if (region.id === 'barksshop:menu') return ['Back to the main menu.'];
+  if (region.id.startsWith('barksshop:buy:')) {
+    const item = region.data.item;
+    return [item.name, `$${item.cost}`, ...uiWrapText(ctx, item.description, 220)];
+  }
 
   return [];
 }
@@ -3952,6 +4221,21 @@ function activateRegion(region) {
 
   if (region.id === 'stagecomplete:menu') {
     gameState = 'menu';
+    return;
+  }
+
+  if (region.id === 'start:barksShop') {
+    gameState = 'barksShop';
+    return;
+  }
+
+  if (region.id === 'barksshop:menu') {
+    gameState = 'menu';
+    return;
+  }
+
+  if (region.id.startsWith('barksshop:buy:')) {
+    purchaseBarksItem(region.data.item.key);
     return;
   }
 

@@ -427,6 +427,18 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       getLanternfishTimer: () => lanternfishTimer,
       getLanternfishTriggeredRound: () => lanternfishTriggeredRound,
       LANTERNFISH_INTERVAL, LANTERNFISH_DURATION, LANTERNFISH_MIN_ENEMIES_TO_EAT,
+      // Barks (new feature, relayed from the peer session): lets a test
+      // read/force the persistent second-currency balance and unlock set
+      // directly, and drive the earning/shop functions the same way
+      // startGame/activateRegion above are already driven.
+      getBarks: () => barks,
+      setBarks: (value) => { barks = value; },
+      getBarksUnlocks: () => [...barksUnlocks],
+      BARKS_AWARD_BY_TERRAIN, getBarksAwardForTerrain, BARKS_MILESTONE_ROUND,
+      awardLevelCompleteBarks,
+      getBarksAwardedThisRun: () => barksAwardedThisRun,
+      getBarksAwardBanner: () => barksAwardBanner,
+      BARKS_SHOP_ITEMS, isBarksItemUnlocked, purchaseBarksItem,
     };
     `,
     context
