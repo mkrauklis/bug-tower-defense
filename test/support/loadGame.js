@@ -456,6 +456,11 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       getFertilizerTargeting: () => fertilizerTargeting,
       setFertilizerTargeting: (value) => { fertilizerTargeting = value; },
       setRound: (value) => { round = value; },
+      // Town hub scene + World Map (direct follow-up request, relayed from
+      // the peer session): renderMenu above now draws the Town scene
+      // instead of the old button list; renderWorldMap/getMapDifficultyLabel
+      // are the new overlay it opens into via the Guide NPC.
+      renderWorldMap, getMapDifficultyLabel, MAP_DIFFICULTY_MULTIPLIER,
     };
     `,
     context

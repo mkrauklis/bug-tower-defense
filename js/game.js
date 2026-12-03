@@ -1989,6 +1989,7 @@ function render() {
     else if (gameState === 'stageComplete') renderStageComplete(ctx);
     else if (gameState === 'hollowSplash') renderHollowSplash(ctx);
     else if (gameState === 'barksShop') renderBarksShop(ctx);
+    else if (gameState === 'worldMap') renderWorldMap(ctx);
     else renderGameOver(ctx);
     return;
   }
@@ -3019,7 +3020,7 @@ function renderSandboxSpawnSection(ctx, x, width, startY) {
 // 'hollowSplash' (see renderHollowSplash below) joins this set too — the
 // Hollow Event's own title/cover screen, shown between clicking
 // "Adventures" on the main menu and the run itself actually starting.
-const MENU_STATES = new Set(['menu', 'mapSelect', 'modeSelect', 'gameOver', 'stageComplete', 'hollowSplash', 'barksShop']);
+const MENU_STATES = new Set(['menu', 'mapSelect', 'modeSelect', 'gameOver', 'stageComplete', 'hollowSplash', 'barksShop', 'worldMap']);
 const MENU_MODE_ORDER = ['medium', 'horde', 'sandbox'];
 
 // `skipBackground` lets renderMenu() paint its own forest-trail backdrop
@@ -3235,87 +3236,414 @@ function renderMenuBackdrop(ctx) {
   ctx.fillRect(0, 0, logicalWidth, logicalHeight);
 }
 
-// Top-level menu. Used to also offer a Map Editor option here — removed
-// per direct request, along with its whole UI/input flow and the JSON
+// ---------------------------------------------------------------------------
+// Town hub scene (gameState === 'menu', direct follow-up request relayed
+// from the peer session): replaces the old plain 3-button main-menu list
+// with a small visual town — a shop stall, a dock with a boat, a wandering
+// Guide NPC, and a signpost — standing in for "Barks Shop"/"Events"/"Play"
+// respectively, plus a brand-new "World Map" entry point via the Guide.
+//
+// Every region id that already existed ('start:play', 'start:adventure',
+// 'start:barksShop') is UNCHANGED here — only the on-screen trigger moved
+// from a button to a town prop. This is the exact same convention the
+// earlier "Adventures" -> "Events" rename already established (see that
+// button's own old comment, preserved in git history): activateRegion()'s
+// handlers, getTooltipLines()'s tooltip text, and every existing test that
+// calls activateRegion({id: 'start:...'}) directly all needed zero changes
+// for this rework. The one new id is 'start:worldMap', for the Guide.
+//
+// Used to also offer a Map Editor option here — removed per an earlier
+// direct request, along with its whole UI/input flow and the JSON
 // export/import + localStorage custom-map persistence that went with it
-// (see git history for that code). Deep Forest/Marshland and the
-// generalized MAP_TYPES/per-map-roster architecture underneath this screen
-// are untouched; only the ability to author/import a custom map is gone.
-// Kept as its own screen (rather than collapsing straight into map-select
-// now that it's down to one button) since nothing asked for that flow
-// change — just the removal.
+// (see git history for that code); unrelated to this rework.
+// ---------------------------------------------------------------------------
+
+// null means "needs rebuilding" — same lazy-build-and-invalidate convention
+// menuTrophyEnemies above uses, just for the town backdrop's own decorative
+// bush scatter. Built once in fractional (0..1) coordinates (the same
+// technique buildHollowSplashScatter below uses) since logicalWidth/
+// logicalHeight vary with layoutMode, not a fixed map world size.
+let townBushScatter = null;
+
+function getTownBushScatter() {
+  if (!townBushScatter) townBushScatter = buildHollowSplashScatter(9, 71.4, 29.8, 53.6);
+  return townBushScatter;
+}
+
+// A simple chunky bush blob — background texture only, never clickable.
+function drawTownBush(ctx, x, y, radius) {
+  ctx.fillStyle = '#2c3a1e';
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = shadeColor('#2c3a1e', -10);
+  ctx.beginPath();
+  ctx.arc(x - radius * 0.3, y + radius * 0.15, radius * 0.7, 0, Math.PI * 2);
+  ctx.fill();
+  applyBlobShading(ctx, x, y, radius);
+}
+
+// A new, original backdrop (deliberately NOT drawForestCabin/map.js terrain
+// reuse — Deep Forest's own cabin decor already renders behind renderMenu
+// today via renderMenuBackdrop below being called from the old menu too, so
+// reusing it verbatim for the new Shop building would read as an odd visual
+// duplicate). Flat dusk sky + packed-dirt ground + a simple path, matching
+// the game's existing chunky/flat-shape convention rather than inventing a
+// new art style.
+function renderTownBackdrop(ctx) {
+  const groundY = logicalHeight * 0.3;
+
+  ctx.fillStyle = '#241f1e';
+  ctx.fillRect(0, 0, logicalWidth, groundY);
+  ctx.fillStyle = '#4a3b24';
+  ctx.fillRect(0, groundY, logicalWidth, logicalHeight - groundY);
+
+  // Packed-dirt path fanning out from a shared hub toward each prop.
+  const hubX = logicalWidth / 2;
+  const hubY = logicalHeight * 0.92;
+  ctx.strokeStyle = '#6b5636';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 34;
+  [
+    [logicalWidth * 0.5, groundY + 10],
+    [logicalWidth * 0.24, logicalHeight * 0.84],
+    [logicalWidth * 0.76, logicalHeight * 0.86],
+  ].forEach(([px, py]) => {
+    ctx.beginPath();
+    ctx.moveTo(hubX, hubY);
+    ctx.lineTo(px, py);
+    ctx.stroke();
+  });
+
+  getTownBushScatter().forEach((p) => {
+    const bx = p.xFrac * logicalWidth;
+    const by = groundY + p.yFrac * (logicalHeight - groundY) * 0.55;
+    drawTownBush(ctx, bx, by, 16 + (p.phase % 1) * 10);
+  });
+}
+
+// Shared hover-highlight ring drawn behind a prop's footprint — same visual
+// language as uiButtonBevel's hover glow on real buttons, just a plain
+// rounded-rect outline since town props aren't button-shaped.
+function drawTownHoverGlow(ctx, x, y, w, h, color) {
+  uiRoundRect(ctx, x - 10, y - 10, w + 20, h + 20, 14);
+  ctx.shadowColor = `${color}90`;
+  ctx.shadowBlur = 18;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+function drawTownPropLabel(ctx, x, y, label) {
+  ctx.fillStyle = '#f0f0f0';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText(label, x, y);
+}
+
+// Shop stall ('start:barksShop', unchanged id): a striped-awning market
+// stall standing in for the old "Barks Shop" button.
+function drawTownShopStall(ctx, x, groundY) {
+  const width = 170;
+  const counterHeight = 66;
+  const counterY = groundY - counterHeight;
+
+  ctx.fillStyle = '#6b4a2b';
+  ctx.fillRect(x - width / 2, counterY, width, counterHeight);
+  applyBlobShading(ctx, x, counterY + counterHeight / 2, width / 2.1);
+  ctx.fillStyle = '#8a6239';
+  ctx.fillRect(x - width / 2 - 8, counterY, width + 16, 12);
+
+  const awningY = counterY - 34;
+  const stripeCount = 5;
+  const stripeW = (width + 24) / stripeCount;
+  for (let i = 0; i < stripeCount; i += 1) {
+    ctx.fillStyle = i % 2 === 0 ? '#c0392b' : '#e8d9b0';
+    ctx.beginPath();
+    ctx.moveTo(x - width / 2 - 12 + i * stripeW, awningY + 22);
+    ctx.lineTo(x - width / 2 - 12 + (i + 1) * stripeW, awningY + 22);
+    ctx.lineTo(x - width / 2 - 12 + (i + 0.5) * stripeW, awningY);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = '#4a3420';
+  ctx.fillRect(x - width / 2 - 12, awningY + 16, width + 24, 9);
+
+  // A little coin/leaf icon on the counter face, nodding to Barks as a
+  // currency without needing readable text at this scale.
+  ctx.fillStyle = '#ffd54f';
+  ctx.beginPath();
+  ctx.arc(x, counterY + counterHeight * 0.55, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = shadeColor('#ffd54f', -30);
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+// Dock + boat ('start:adventure', unchanged id): the entry point into The
+// Hollow Event, standing in for the old fancy-styled "Events" button. The
+// boat's mast flag reuses that event's own fiery orange accent.
+function drawTownDockAndBoat(ctx, x, groundY, time) {
+  const waterW = 260;
+  const waterH = 64;
+  const waterY = groundY - waterH * 0.4;
+
+  ctx.fillStyle = '#1c4f6b';
+  ctx.beginPath();
+  ctx.ellipse(x, waterY, waterW / 2, waterH / 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 3; i += 1) {
+    ctx.beginPath();
+    ctx.ellipse(x - waterW * 0.15 + i * 30, waterY + 6 + i * 8, 26, 5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#6b4a2b';
+  ctx.fillRect(x - 70, waterY - waterH * 0.5 - 4, 140, 14);
+  for (let i = 0; i < 5; i += 1) {
+    ctx.strokeStyle = '#4a3420';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x - 70 + i * 28, waterY - waterH * 0.5 - 4);
+    ctx.lineTo(x - 70 + i * 28, waterY - waterH * 0.5 + 10);
+    ctx.stroke();
+  }
+
+  const bob = Math.sin(time * 1.4 + x * 0.02) * 3;
+  const boatY = waterY + 10 + bob;
+  ctx.fillStyle = '#8a5a2b';
+  ctx.beginPath();
+  ctx.moveTo(x - 50, boatY);
+  ctx.quadraticCurveTo(x, boatY + 26, x + 50, boatY);
+  ctx.quadraticCurveTo(x, boatY + 8, x - 50, boatY);
+  ctx.closePath();
+  ctx.fill();
+  applyBlobShading(ctx, x, boatY + 8, 44);
+
+  ctx.strokeStyle = '#3a2410';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(x, boatY);
+  ctx.lineTo(x, boatY - 52);
+  ctx.stroke();
+  ctx.fillStyle = '#ff6e14';
+  ctx.beginPath();
+  ctx.moveTo(x, boatY - 52);
+  ctx.lineTo(x + 24, boatY - 42);
+  ctx.lineTo(x, boatY - 34);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// Safari hat perched above the Guide's sunflower head — size matches
+// drawSunflower's own `size` param so the hat scales with the wearer.
+function drawSafariHat(ctx, x, y, size) {
+  const color = '#c9a86a';
+  const crownW = size * 0.9;
+  const crownH = size * 0.45;
+  const brimW = size * 1.5;
+  const brimH = size * 0.3;
+
+  ctx.fillStyle = shadeColor(color, 8);
+  ctx.beginPath();
+  ctx.ellipse(x, y - crownH * 0.5, crownW / 2, crownH / 2, 0, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = shadeColor(color, -22);
+  ctx.fillRect(x - crownW / 2, y - 5, crownW, 7);
+  applyBlobShading(ctx, x, y - crownH * 0.5, crownW * 0.5);
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, brimW / 2, brimH / 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = shadeColor(color, -28);
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+// Guide NPC ('start:worldMap', NEW id): a sunflower in a safari hat, the
+// entry point into the new World Map overlay (see renderWorldMap below).
+function drawTownGuide(ctx, x, groundY, time) {
+  const size = 46;
+  const headY = groundY - size * 1.3;
+  drawSunflower(ctx, x, headY, size, '#ffd54f', null, time, 0);
+  drawSafariHat(ctx, x, headY - size * 0.85, size);
+}
+
+// Signpost ('start:play', unchanged id): judgment call (flagged back to the
+// peer) — a small, deliberately secondary chalkboard sign rather than a
+// prominent new building, routing straight to the existing map-select
+// carousel exactly like the old "Play" button did. This keeps every mode,
+// Sandbox/Horde included, reachable in one click without requiring the new
+// World Map overlay — those two modes were not called out anywhere in the
+// Town/World Map request, so nothing about reaching them changes here.
+function drawTownSignpost(ctx, x, groundY) {
+  const postW = 10;
+  const postH = 56;
+  ctx.fillStyle = '#5a3f24';
+  ctx.fillRect(x - postW / 2, groundY - postH, postW, postH);
+
+  const boardW = 76;
+  const boardH = 44;
+  const boardY = groundY - postH - boardH + 12;
+  ctx.fillStyle = '#5a3f24';
+  ctx.fillRect(x - boardW / 2 - 4, boardY - 4, boardW + 8, boardH + 8);
+  ctx.fillStyle = '#202a22';
+  ctx.fillRect(x - boardW / 2, boardY, boardW, boardH);
+  applyBlobShading(ctx, x, boardY + boardH / 2, boardW * 0.55);
+
+  ctx.fillStyle = '#cfd8c8';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('All Maps', x, boardY + boardH / 2);
+  ctx.font = '9px sans-serif';
+  ctx.fillText('& Modes', x, boardY + boardH / 2 + 13);
+}
+
 function renderMenu(ctx) {
   uiBeginFrame();
-  renderMenuBackdrop(ctx);
-  drawMenuTitle(ctx, 'Bug Tower Defense', 'Choose how to begin', true);
+  renderTownBackdrop(ctx);
+  drawMenuTitle(ctx, 'Bug Tower Defense', 'Click a building to begin', true);
 
-  const buttonWidth = Math.min(420, logicalWidth - 40);
-  const buttonHeight = 72;
-  const gap = 16;
-  const startY = 140;
-  const x = logicalWidth / 2 - buttonWidth / 2;
+  const groundY = logicalHeight * 0.86;
+  const shopX = logicalWidth * 0.24;
+  const boatX = logicalWidth * 0.76;
+  const guideX = logicalWidth * 0.5;
+  const signpostX = logicalWidth * 0.5 + 130;
 
-  [
-    { id: 'start:play', label: 'Play', description: 'Pick a map, then a mode, and start defending.', accent: '#8bc34a' },
-    // "Events" (direct request, relayed from the peer session — renamed
-    // from this entry's original "Adventures" label, and given its own
-    // fiery hover accent plus a jagged glowing title treatment on the
-    // button label itself, echoing drawHollowEventLogo()'s cover-art
-    // title further down this file): a top-level entry alongside Play
-    // that skips straight to the one special-event stage (The Hollow
-    // Event) rather than offering a map or mode choice. See
-    // activateRegion()'s own 'start:adventure' handler — the internal id
-    // is unchanged, only the on-screen label/styling moved.
-    { id: 'start:adventure', label: 'Events', description: 'A single special event stage: The Hollow Event.', accent: '#ff6e14', fancy: true },
-    // Barks Shop (new feature, relayed from the peer session): the menu
-    // entry giving access to the persistent second-currency shop — see
-    // BARKS_SHOP_ITEMS/purchaseBarksItem above and renderBarksShop below.
-    { id: 'start:barksShop', label: 'Barks Shop', description: `Spend Barks on permanent unlocks. You have ${barks} Barks.`, accent: '#ffd54f' },
-  ].forEach((entry, i) => {
-    const y = startY + i * (buttonHeight + gap);
-    const hovered = hoverRegion && hoverRegion.id === entry.id;
+  const hovered = (id) => Boolean(hoverRegion) && hoverRegion.id === id;
 
-    uiRoundRect(ctx, x, y, buttonWidth, buttonHeight, 8);
-    ctx.fillStyle = hovered ? '#262b35' : '#1a1e26';
+  // Shop stall
+  if (hovered('start:barksShop')) drawTownHoverGlow(ctx, shopX - 95, groundY - 134, 190, 134, '#ffd54f');
+  drawTownShopStall(ctx, shopX, groundY);
+  drawTownPropLabel(ctx, shopX, groundY + 6, 'Barks Shop');
+  uiRegisterRegion('start:barksShop', shopX - 95, groundY - 134, 190, 134, {});
+
+  // Dock + boat
+  if (hovered('start:adventure')) drawTownHoverGlow(ctx, boatX - 110, groundY - 150, 220, 150, '#ff6e14');
+  drawTownDockAndBoat(ctx, boatX, groundY, menuGlowTime);
+  drawTownPropLabel(ctx, boatX, groundY + 6, 'The Hollow Event');
+  uiRegisterRegion('start:adventure', boatX - 110, groundY - 150, 220, 150, {});
+
+  // Guide NPC
+  if (hovered('start:worldMap')) drawTownHoverGlow(ctx, guideX - 60, groundY - 150, 120, 150, '#8bc34a');
+  drawTownGuide(ctx, guideX, groundY, menuGlowTime);
+  drawTownPropLabel(ctx, guideX, groundY + 6, 'Guide');
+  uiRegisterRegion('start:worldMap', guideX - 60, groundY - 150, 120, 150, {});
+
+  // Signpost (secondary — direct access to every map/mode, Sandbox/Horde included)
+  if (hovered('start:play')) drawTownHoverGlow(ctx, signpostX - 45, groundY - 112, 90, 112, '#8bc34a');
+  drawTownSignpost(ctx, signpostX, groundY);
+  uiRegisterRegion('start:play', signpostX - 45, groundY - 112, 90, 112, {});
+
+  drawMenuTooltip(ctx);
+}
+
+// ---------------------------------------------------------------------------
+// World Map overlay (gameState === 'worldMap', opened via the Town's Guide
+// NPC): a single overworld view with one pin per real terrain map
+// (MAP_TYPE_ORDER — Sandbox/Horde are MODES chosen at modeSelect for any of
+// these maps, not separate maps, so they need no pin of their own; see
+// drawTownSignpost above for the direct secondary route to them). Each pin
+// mirrors the existing mapSelect carousel's own click-through exactly
+// ('worldmap:play:<id>' -> selectedMap = map; gameState = 'modeSelect'),
+// so starting a run from here is identical to starting it from the old
+// carousel — this is purely a new front-end entry point.
+// ---------------------------------------------------------------------------
+
+// Difficulty label shown on each pin, derived from the one existing
+// Easy/Medium/Hard lever (MAP_DIFFICULTY_MULTIPLIER, enemies.js) rather
+// than a second hardcoded table — keeps this screen in lockstep with
+// whatever tier a map's terrain is actually tuned at.
+function getMapDifficultyLabel(terrain) {
+  const multiplier = MAP_DIFFICULTY_MULTIPLIER[terrain] ?? 1;
+  if (multiplier >= 1.8) return { label: 'Hard', color: '#ff6e6e' };
+  if (multiplier >= 1.3) return { label: 'Medium', color: '#ffd54f' };
+  return { label: 'Easy', color: '#8bc34a' };
+}
+
+function renderWorldMap(ctx) {
+  uiBeginFrame();
+  ctx.fillStyle = '#10131a';
+  ctx.fillRect(0, 0, logicalWidth, logicalHeight);
+  drawMenuTitle(ctx, 'World Map', 'Pick a biome, then a mode');
+
+  const maps = listAllMaps();
+  const cols = 4;
+  const gap = 20;
+  const marginX = 60;
+  const tileWidth = (logicalWidth - marginX * 2 - gap * (cols - 1)) / cols;
+  const tileHeight = tileWidth * 0.56;
+  const pinHeight = 64;
+  const gridTop = 128;
+
+  maps.forEach((map, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const tileX = marginX + col * (tileWidth + gap);
+    const pinY = gridTop + row * (tileHeight + pinHeight + gap);
+    const tileY = pinY + pinHeight;
+    const centerX = tileX + tileWidth / 2;
+
+    const difficulty = getMapDifficultyLabel(map.terrain);
+    const playRegionId = `worldmap:play:${map.id}`;
+    const playHovered = Boolean(hoverRegion) && hoverRegion.id === playRegionId;
+
+    ctx.fillStyle = '#f0f0f0';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(map.name, centerX, pinY);
+
+    ctx.fillStyle = difficulty.color;
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(difficulty.label, centerX, pinY + 17);
+
+    const playWidth = 86;
+    const playHeight = 24;
+    uiDrawButton(ctx, {
+      x: centerX - playWidth / 2,
+      y: pinY + 34,
+      w: playWidth,
+      h: playHeight,
+      label: 'Play',
+      state: 'accent',
+      hovered: playHovered,
+    });
+    uiRegisterRegion(playRegionId, centerX - playWidth / 2, pinY + 34, playWidth, playHeight, { map });
+
+    uiRoundRect(ctx, tileX, tileY, tileWidth, tileHeight, 8);
+    ctx.fillStyle = '#10131a';
     ctx.fill();
-    uiButtonBevel(ctx, x, y, buttonWidth, buttonHeight, 8);
-    if (hovered) {
-      ctx.shadowColor = `${entry.accent}80`;
-      ctx.shadowBlur = 12;
+    if (playHovered) {
+      ctx.shadowColor = `${difficulty.color}80`;
+      ctx.shadowBlur = 10;
     }
-    ctx.strokeStyle = hovered ? entry.accent : (entry.fancy ? '#5a3420' : '#3a4050');
-    ctx.lineWidth = hovered ? 2 : 1;
+    ctx.strokeStyle = playHovered ? difficulty.color : '#3a4050';
+    ctx.lineWidth = playHovered ? 2 : 1;
     ctx.stroke();
     ctx.shadowBlur = 0;
-
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    if (entry.fancy) {
-      // A pulsing glow plus a dark offset "carved" backing — the same
-      // jagged-title-card technique drawHollowEventLogo() uses for the
-      // splash screen's own title, scaled down to button size instead
-      // of a full cover-art logo.
-      const pulse = 0.5 + 0.5 * Math.sin(menuGlowTime * 2.2);
-      ctx.font = "italic bold 19px Impact, 'Arial Narrow', sans-serif";
-      ctx.shadowColor = `rgba(255, ${110 + Math.round(pulse * 50)}, 20, ${0.8 + pulse * 0.2})`;
-      ctx.shadowBlur = 10 + pulse * 6;
-      ctx.fillStyle = '#2b0a02';
-      ctx.fillText(entry.label, x + 20, y + 10);
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = '#ffb74d';
-      ctx.fillText(entry.label, x + 18, y + 9);
-    } else {
-      ctx.fillStyle = '#f0f0f0';
-      ctx.font = 'bold 17px sans-serif';
-      ctx.fillText(entry.label, x + 18, y + 12);
-    }
-
-    ctx.font = '12px sans-serif';
-    const lines = uiWrapText(ctx, entry.description, buttonWidth - 36);
-    uiDrawTextLines(ctx, lines, x + 18, y + 36, 15, '#aaa', '12px sans-serif');
-
-    uiRegisterRegion(entry.id, x, y, buttonWidth, buttonHeight, {});
+    renderMapPreview(ctx, map, tileX, tileY, tileWidth, tileHeight, animationTime);
   });
+
+  const backWidth = 120;
+  const backY = gridTop + 2 * (tileHeight + pinHeight + gap) - gap + 16;
+  uiDrawButton(ctx, {
+    x: logicalWidth / 2 - backWidth / 2,
+    y: backY,
+    w: backWidth,
+    h: 32,
+    label: '← Town',
+    hovered: Boolean(hoverRegion) && hoverRegion.id === 'worldmap:back',
+  });
+  uiRegisterRegion('worldmap:back', logicalWidth / 2 - backWidth / 2, backY, backWidth, 32, {});
 
   drawMenuTooltip(ctx);
 }
@@ -4180,8 +4508,15 @@ function getTooltipLines(region) {
     return [map.name, map.builtin ? 'Built-in map' : 'Custom map'];
   }
 
-  if (region.id === 'start:play') return ['Pick a map, then a mode.'];
+  if (region.id === 'start:play') return ['Pick a map, then a mode.', 'Every mode, including Sandbox and Horde.'];
   if (region.id === 'start:adventure') return ['A single run to round 50 — The Hollow Crow awaits.'];
+  if (region.id === 'start:worldMap') return ['Open the World Map.', 'Pick a biome, then start a run.'];
+  if (region.id === 'worldmap:back') return ['Back to town.'];
+  if (region.id.startsWith('worldmap:play:')) {
+    const map = region.data.map;
+    const difficulty = getMapDifficultyLabel(map.terrain);
+    return [map.name, `${difficulty.label} difficulty`, 'Click to pick a mode.'];
+  }
   if (region.id === 'hollowsplash:play') return ['Begin the run at round 1.'];
   if (region.id === 'hollowsplash:menu') return ['Back to the main menu.'];
   if (region.id === 'gameover:menu') return ['Back to the main menu.'];
@@ -4399,6 +4734,22 @@ function activateRegion(region) {
     if (!canActivateFertilizer()) return;
     fertilizerTargeting = !fertilizerTargeting; // click again to cancel
     if (fertilizerTargeting) selectedShopItem = null; // mutually exclusive targeting modes
+    return;
+  }
+
+  if (region.id === 'start:worldMap') {
+    gameState = 'worldMap';
+    return;
+  }
+
+  if (region.id === 'worldmap:back') {
+    gameState = 'menu';
+    return;
+  }
+
+  if (region.id.startsWith('worldmap:play:')) {
+    selectedMap = region.data.map;
+    gameState = 'modeSelect';
     return;
   }
 

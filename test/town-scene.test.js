@@ -1,0 +1,131 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { loadFullGameContext } = require('./support/loadGame');
+
+// Town hub scene (direct follow-up request, relayed from the peer session):
+// replaces the old plain 3-button main-menu list ("Play"/"Events"/
+// "Barks Shop") with a small clickable town — a shop stall, a dock with a
+// boat, a wandering Guide NPC, and a signpost. Every PRE-EXISTING region id
+// ('start:play', 'start:adventure', 'start:barksShop') is unchanged by this
+// rework — only the on-screen trigger moved from a button to a town prop —
+// so every other test file that drives those ids directly needed zero
+// changes. This file replaces the old menu-events-button.test.js, whose
+// whole premise (a text BUTTON with its own fancy font/hover color) no
+// longer applies now that "Events" is a boat prop, not a button.
+
+function makeNoopCtx() {
+  return new Proxy(
+    {},
+    {
+      get(obj, prop) {
+        if (prop === 'measureText') return () => ({ width: 10 });
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+}
+
+test('the Town scene renders without throwing, with or without a hovered prop', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  assert.doesNotThrow(() => game.renderMenu(ctx));
+  game.setHoverRegion({ id: 'start:adventure' });
+  assert.doesNotThrow(() => game.renderMenu(ctx));
+  game.setHoverRegion({ id: 'start:worldMap' });
+  assert.doesNotThrow(() => game.renderMenu(ctx));
+});
+
+test('the Town scene registers all 4 props at their real drawn positions, hit-testable via uiHitTest', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  game.renderMenu(ctx);
+
+  const width = game.getLogicalWidth();
+  const height = game.getLogicalHeight();
+  const groundY = height * 0.86;
+
+  assert.equal(game.uiHitTest(width * 0.24, groundY - 60).id, 'start:barksShop');
+  assert.equal(game.uiHitTest(width * 0.76, groundY - 60).id, 'start:adventure');
+  assert.equal(game.uiHitTest(width * 0.5, groundY - 60).id, 'start:worldMap');
+  assert.equal(game.uiHitTest(width * 0.5 + 130, groundY - 60).id, 'start:play');
+});
+
+test('the old region ids still do exactly what they did before (Play -> mapSelect, Events -> hollowSplash, Barks Shop -> barksShop)', () => {
+  const game = loadFullGameContext();
+
+  game.activateRegion({ id: 'start:play' });
+  assert.equal(game.getGameState(), 'mapSelect');
+
+  game.activateRegion({ id: 'start:adventure' });
+  assert.equal(game.getGameState(), 'hollowSplash');
+
+  game.activateRegion({ id: 'start:barksShop' });
+  assert.equal(game.getGameState(), 'barksShop');
+});
+
+test('clicking the Guide NPC opens the World Map, and its Back button returns to town', () => {
+  const game = loadFullGameContext();
+
+  game.activateRegion({ id: 'start:worldMap' });
+  assert.equal(game.getGameState(), 'worldMap');
+
+  const ctx = makeNoopCtx();
+  assert.doesNotThrow(() => game.renderWorldMap(ctx));
+
+  game.activateRegion({ id: 'worldmap:back' });
+  assert.equal(game.getGameState(), 'menu');
+});
+
+test('the World Map renders one pin per real terrain map, and its Play buttons start a normal mode-select flow', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  game.activateRegion({ id: 'start:worldMap' });
+  game.renderWorldMap(ctx);
+
+  game.MAP_TYPE_ORDER.forEach((key) => {
+    const map = game.MAP_TYPES[key];
+    assert.doesNotThrow(() => game.getTooltipLines({ id: `worldmap:play:${map.id}`, data: { map } }));
+  });
+
+  const forest = game.MAP_TYPES.deepForest;
+  game.activateRegion({ id: `worldmap:play:${forest.id}`, data: { map: forest } });
+  assert.equal(game.getGameState(), 'modeSelect');
+  assert.equal(game.getSelectedMap(), forest);
+});
+
+test('getMapDifficultyLabel mirrors the existing MAP_DIFFICULTY_MULTIPLIER tiers, not a second hardcoded table', () => {
+  const game = loadFullGameContext();
+
+  assert.equal(game.getMapDifficultyLabel('forest').label, 'Easy');
+  assert.equal(game.getMapDifficultyLabel('marsh').label, 'Medium');
+  assert.equal(game.getMapDifficultyLabel('desert').label, 'Medium');
+  assert.equal(game.getMapDifficultyLabel('caves').label, 'Medium');
+  assert.equal(game.getMapDifficultyLabel('ocean').label, 'Hard');
+  assert.equal(game.getMapDifficultyLabel('tundra').label, 'Hard');
+  assert.equal(game.getMapDifficultyLabel('volcano').label, 'Hard');
+  assert.equal(game.getMapDifficultyLabel('deepSea').label, 'Hard');
+
+  // Every real map's terrain actually resolves to one of the 3 known
+  // tiers (guards against a future map adding a terrain key this helper
+  // doesn't recognize and silently falling through to "Easy").
+  game.MAP_TYPE_ORDER.forEach((key) => {
+    const map = game.MAP_TYPES[key];
+    const multiplier = game.MAP_DIFFICULTY_MULTIPLIER[map.terrain];
+    assert.ok(multiplier !== undefined, `${map.terrain} should be a real MAP_DIFFICULTY_MULTIPLIER key`);
+  });
+});
+
+test('the signpost keeps Sandbox and Horde reachable in one click, same as the old Play button', () => {
+  const game = loadFullGameContext();
+
+  // The signpost is still 'start:play' (unchanged) -> mapSelect -> any map's
+  // modeSelect, where Sandbox/Horde have always lived; this just confirms
+  // that flow (and those two modes) weren't disturbed by the town rework.
+  game.activateRegion({ id: 'start:play' });
+  assert.equal(game.getGameState(), 'mapSelect');
+  assert.ok(game.MENU_MODE_ORDER.includes('sandbox'));
+  assert.ok(game.MENU_MODE_ORDER.includes('horde'));
+});
