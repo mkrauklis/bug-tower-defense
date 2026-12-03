@@ -4,19 +4,21 @@ const { loadFullGameContext } = require('./support/loadGame');
 
 // Prodigies (direct request, reworked mid-build from an earlier standalone-
 // tower design into an UPGRADE instead): a 4th, ultimate tier per base
-// type (Sunflower/Rose/Mushroom/Corpse Flower — NOT the since-removed
-// Coneflower). Corpse Flower's own Prodigy, Amorphophallus titanum,
-// arrived in its own later follow-up (see corpse-flower-prodigy.test.js
-// for its own mechanics) — until then it was the one base type with no
-// Prodigy at all, which is what the now-removed "Corpse Flower never
-// gets a Prodigy option" test just below used to cover. Once a tower
-// reaches tier 4 on its own chosen path, it can be upgraded ONE MORE TIME
-// into its Prodigy form, which replaces it in place on the field (same
-// spot, no separate shop purchase/placement) rather than requiring a
-// brand-new tower. Each Prodigy is capped at 1 on the field at a time,
-// independently per type. See getProdigyOption()/getProdigyTypeKeyFor() and
-// activateRegion()'s 'prodigy-upgrade' branch in game.js, and
-// PRODIGY_BASE_TYPE in towers.js.
+// type (Sunflower/Rose/Mushroom/Corpse Flower/Arctic Willow — NOT the
+// since-removed Coneflower). Corpse Flower's own Prodigy, Amorphophallus
+// titanum, arrived in its own later follow-up (see
+// corpse-flower-prodigy.test.js for its own mechanics) — until then it was
+// the one base type with no Prodigy at all, which is what the now-removed
+// "Corpse Flower never gets a Prodigy option" test just below used to
+// cover. Arctic Willow's own Prodigy, Salix Alaxensis, arrived later still
+// (see salix-alaxensis-prodigy.test.js), filling the one gap left after
+// that. Once a tower reaches tier 4 on its own chosen path, it can be
+// upgraded ONE MORE TIME into its Prodigy form, which replaces it in place
+// on the field (same spot, no separate shop purchase/placement) rather
+// than requiring a brand-new tower. Each Prodigy is capped at 1 on the
+// field at a time, independently per type. See
+// getProdigyOption()/getProdigyTypeKeyFor() and activateRegion()'s
+// 'prodigy-upgrade' branch in game.js, and PRODIGY_BASE_TYPE in towers.js.
 
 function makeTestEnemy(overrides) {
   return {
@@ -110,6 +112,14 @@ test('the option names the right Prodigy per base type, at its own real cost', (
     typeKey: 'fungalMess',
     name: 'The Fungal Mess',
     cost: game.TOWER_TYPES.fungalMess.cost,
+  });
+
+  game.getTowers().length = 0;
+  const arcticWillowOption = game.getProdigyOption(maxedTower(game, 'arcticWillow'));
+  assert.deepEqual(arcticWillowOption, {
+    typeKey: 'salixAlaxensis',
+    name: 'Salix Alaxensis',
+    cost: game.TOWER_TYPES.salixAlaxensis.cost,
   });
 });
 

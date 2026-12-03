@@ -372,6 +372,13 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // named constant rather than a magic number that'd go stale silently
       // if either duration is ever retuned.
       GRAB_FLASH_DURATION, KILL_FLASH_DURATION,
+      // Salix Alaxensis (Arctic Willow's Prodigy, the 5th and last one):
+      // lets a test drive the actual Glacial Stomp cooldown/AoE-freeze
+      // logic directly (updateTowerStomp) and call the real draw functions,
+      // same "renderX never throws" pattern used everywhere else in this
+      // file. STOMP_FLASH_DURATION lives in towers.js, same as
+      // GRAB_FLASH_DURATION/KILL_FLASH_DURATION above.
+      updateTowerStomp, STOMP_FLASH_DURATION, drawSalixAlaxensis, drawSalixLimb,
       updateTowerGasCloud, GAS_CLOUD_TICK_INTERVAL,
       updateTowerAcidShot, spawnAcidProjectile, ACID_SHOT_INTERVAL,
       updateTowerGasRing, updateTowerBloom, spawnBloomAcidProjectile, BLOOM_OPEN_DURATION,

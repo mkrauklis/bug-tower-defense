@@ -1292,6 +1292,7 @@ function updateTowerAttack(tower, x, y, deltaSeconds) {
   if (tower.acid) updateTowerAcidShot(tower, x, y, deltaSeconds);
   if (tower.gasRing) updateTowerGasRing(tower, x, y, deltaSeconds);
   if (tower.bloom) updateTowerBloom(tower, x, y, deltaSeconds);
+  if (tower.stomp) updateTowerStomp(tower, x, y, deltaSeconds);
   if (tower.rootPulse) updateTowerRootPulse(tower, x, y, deltaSeconds);
   if (tower.stems) updateTowerStems(tower, x, y, deltaSeconds);
   tower.shockwavePulse = Math.max(0, tower.shockwavePulse - deltaSeconds);
@@ -1384,6 +1385,32 @@ function updateTowerBloom(tower, x, y, deltaSeconds) {
 
   tower.bloomProgress = BLOOM_OPEN_DURATION;
   targets.slice(0, tower.bloom.targetCount).forEach((target) => spawnBloomAcidProjectile(tower, target));
+}
+
+// Salix Alaxensis (Arctic Willow's Prodigy) only: every tower.stomp.interval
+// seconds, slams the ground — an AoE pulse (every enemy within
+// tower.stomp.radius of the tower itself, not a single target like The
+// Mangler's own grab) dealing tower.stomp.damage and fully freezing each
+// one via the exact same applyFreeze()/frozenRemaining pipeline Arctic
+// Willow's own Brittle Path already uses (tower.stomp.freeze is the same
+// {duration, tickDamage} shape a Brittle Path hit's own projectile.freeze
+// already is) — on top of, not instead of, the tower's own normal
+// continuous attack. tower.stompFlash (same "just fired" pulse shape as
+// grabFlash/killFlash) drives the yeti's raised-arms pose and ground-slam
+// shockwave in drawSalixAlaxensis().
+function updateTowerStomp(tower, x, y, deltaSeconds) {
+  tower.stompCooldown -= deltaSeconds;
+  if (tower.stompCooldown > 0) return;
+  tower.stompCooldown = tower.stomp.interval;
+
+  const targets = getEnemiesInRadius(x, y, tower.stomp.radius);
+  if (targets.length === 0) return;
+
+  targets.forEach((enemy) => {
+    damageEnemy(enemy, tower.stomp.damage, tower);
+    applyFreeze(enemy, tower.stomp.freeze, tower);
+  });
+  tower.stompFlash = STOMP_FLASH_DURATION;
 }
 
 // The Mangler (Rose's Prodigy) only: every grabInterval seconds, grabs one

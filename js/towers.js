@@ -1479,6 +1479,55 @@ const TOWER_TYPES = {
     bloom: { interval: 4, damage: 40, targetCount: 3, slowMultiplier: 0.5, slowDuration: 4, color: '#8e24aa' },
     upgradePaths: [null, null, null],
   },
+  // Salix Alaxensis (Arctic Willow's own Prodigy, direct request, relayed
+  // from the peer session — the 5th Prodigy, filling the one gap left
+  // after the other 4): named for the real-world Salix alaxensis
+  // ("feltleaf willow"), the actual largest/tallest willow species that
+  // grows in Arctic conditions — unlike Salix arctica, the real "Arctic
+  // willow," a tiny prostrate dwarf shrub — so "this is the willow that
+  // got BIG" fits both the name and the giant-yeti visual. User's explicit
+  // ask: "make sure it looks cool" — same visual-effort bar as the
+  // make-Prodigies-cooler pass that touched the other 4 (drawProdigyAura,
+  // and a bespoke attack-reactive flourish/silhouette per tower). Priced
+  // at $45,000 — a judgment call (flagged back per the request's own
+  // ask), landing between The Fungal Mess ($38,000) and Amorphophallus
+  // titanum ($65,000): a strong AoE/crowd-control ultimate, but not the
+  // single hardest-hitting one.
+  //
+  // Visual: a giant ice yeti built from icy, frost-crusted willow wood —
+  // explicitly NOT a literal yeti costume per the spec — see
+  // drawSalixAlaxensis() below for the from-scratch humanoid silhouette
+  // (bark-textured gnarled limbs via the shared applyStemBarkTexture(),
+  // an orbiting icicle ring via Arctic Willow's own drawIcicleRing(), a
+  // ground-slam flourish on its own stompFlash pulse), plus the shared
+  // drawProdigyAura() every Prodigy gets.
+  //
+  // Mechanic: same two-layer shape every other Prodigy uses (a stronger
+  // continuous base attack, PLUS one bespoke periodic ability on its own
+  // cooldown) — adapted to Arctic Willow's own frost/slow identity rather
+  // than copying another Prodigy's ability wholesale. The periodic piece,
+  // "Glacial Stomp," is an AoE ground slam (not Mangler's single-target
+  // grab) that damages AND fully freezes every enemy within stomp.radius
+  // at once, reusing the exact applyFreeze()/frozenRemaining pipeline
+  // Arctic Willow's own Brittle Path already uses (same tickDamage-every-
+  // 0.25s shape) rather than inventing a new CC mechanic — see
+  // updateTowerStomp() in game.js. Hitting several enemies per stomp
+  // (rather than one, like Mangler's grab) is itself the power budget, so
+  // its own per-hit numbers (80 damage, a 1.5s freeze ticking 20 more)
+  // are deliberately more modest than Mangler's single-target 120.
+  salixAlaxensis: {
+    name: 'Salix Alaxensis',
+    cost: 45000,
+    baseStats: {
+      damage: 110,
+      size: 36, // imposing — a giant, close to Amorphophallus titanum's own 40 (the largest Prodigy)
+      color: '#d6ecf5', // pale icy blue-white, matching the "frost-crusted" visual
+      range: 200,
+      attackInterval: 0.35, // 110 damage every 0.35s = ~314 dps base, before the stomp's own extra damage
+    },
+    stomp: { interval: 4, radius: 130, damage: 80, freeze: { duration: 1.5, tickDamage: 20 } },
+    upgradePaths: [null, null, null],
+  },
 };
 
 // Keyed by Prodigy typeKey -> the base tower type it's the ultimate
@@ -1492,6 +1541,12 @@ const PRODIGY_BASE_TYPE = {
   mangler: 'rose',
   fungalMess: 'mushroom',
   amorphophallusTitanum: 'corpseFlower',
+  // Salix Alaxensis (direct request): fills the one gap left after the
+  // other 4 — Arctic Willow never had a Prodigy of its own. Nothing about
+  // getProdigyOption()/getProdigyTypeKeyFor() (game.js) needed to change to
+  // support a 5th entry here — both already derive everything generically
+  // from this table.
+  salixAlaxensis: 'arcticWillow',
 };
 
 // Corpse Flower's Hazard Path gas cloud (and any future tower's own gas-
@@ -1806,6 +1861,16 @@ function createTower(typeKey) {
     bloom: type.bloom || null,
     bloomCooldown: type.bloom ? type.bloom.interval : 0,
     bloomProgress: 0,
+    // Salix Alaxensis (Arctic Willow's Prodigy) only: whole-object
+    // {interval, radius, damage, freeze: {duration, tickDamage}}, null for
+    // every other tower — same "set once at creation, no upgrade path to
+    // grant it later" convention gasRing/bloom above already use.
+    // stompCooldown starts at the stomp's own interval (don't fire
+    // instantly); stompFlash is the same "just fired" pulse shape as
+    // grabFlash above, for the yeti's own ground-slam visual.
+    stomp: type.stomp || null,
+    stompCooldown: type.stomp ? type.stomp.interval : 0,
+    stompFlash: 0,
   };
 }
 
@@ -2462,6 +2527,8 @@ function renderTower(ctx, tower, x, y, time) {
       drawGasRing(ctx, x, y, tower.gasRing.innerRadius, tower.gasRing.outerRadius, tower.gasRing.color, time);
     }
     drawAmorphophallusTitanum(ctx, x, y, size, tower.stats.color, tower.glow, time, flashAmount, tower.bloomProgress);
+  } else if (tower.type === 'salixAlaxensis') {
+    drawSalixAlaxensis(ctx, x, y, size, tower.stats.color, tower.glow, time, flashAmount, tower.stompFlash);
   } else {
     // Fallback for any future tower type without custom art yet.
     ctx.fillStyle = tower.stats.color;
@@ -2634,6 +2701,11 @@ const ATTACK_FLASH_DURATION = 0.15;
 // its own flash is deliberately longer-lived to actually be noticeable.
 const GRAB_FLASH_DURATION = 0.3;
 const KILL_FLASH_DURATION = 0.4;
+// Salix Alaxensis's own Glacial Stomp (direct follow-up, same make-
+// Prodigies-cooler flourish shape as the 2 above): a ground slam lands
+// even less often than a grab (every stomp.interval seconds), so its own
+// flash gets the same longer-lived treatment.
+const STOMP_FLASH_DURATION = 0.4;
 
 function drawSunflower(ctx, x, y, size, color, glow, time, flashAmount) {
   const stemHeight = size * 1.3;
@@ -4556,6 +4628,126 @@ function drawAmorphophallusTitanum(ctx, x, y, size, color, glow, time, flashAmou
   drawTitanSpark(ctx, x, y, size, flashAmount);
 
   ctx.restore();
+
+  drawProdigyAura(ctx, x, y, size, time);
+}
+
+// Arctic Willow's Prodigy (direct request, the 5th and last Prodigy — see
+// TOWER_TYPES.salixAlaxensis's own comment for the full name/mechanic
+// writeup): "a large, imposing yeti/humanoid silhouette built from icy,
+// frost-crusted willow wood" — explicitly NOT a literal yeti costume, so
+// this is built as a gnarled-branch humanoid (drawSalixLimb below, reused
+// for both arms and legs) rather than a furry creature: bark texture via
+// the shared applyStemBarkTexture(), a frost mantle and glowing icy eyes,
+// an orbiting icicle ring (the same drawIcicleRing() Arctic Willow's own
+// Permafrost tier already uses — ties the art back to its base type), and
+// a ground-slam shockwave that flashes out right as Glacial Stomp lands.
+
+// A single gnarled, bark-textured limb — a tapering, bent branch shape
+// used for both arms and legs below. Clips applyStemBarkTexture()'s own
+// tick marks to the limb's actual tapered silhouette so they never poke
+// out past its edges near the tip.
+function drawSalixLimb(ctx, x, y, length, width, angle, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+
+  ctx.beginPath();
+  ctx.moveTo(-width / 2, 0);
+  ctx.quadraticCurveTo(-width * 0.3, length * 0.6, -width * 0.15, length);
+  ctx.lineTo(width * 0.15, length);
+  ctx.quadraticCurveTo(width * 0.3, length * 0.6, width / 2, 0);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+
+  ctx.save();
+  ctx.clip();
+  applyStemBarkTexture(ctx, -width / 2, 0, width, length, color);
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function drawSalixAlaxensis(ctx, x, y, size, color, glow, time, flashAmount, stompFlash = 0) {
+  // stomp: 1 right as Glacial Stomp lands, fading to 0 — drives the raised-
+  // arms pose and the ground-slam shockwave below, same normalize-in-
+  // towers.js convention bloomProgress/bloomGlow above already use.
+  const stomp = stompFlash / STOMP_FLASH_DURATION;
+  const sway = Math.sin(time * 0.7) * 0.025;
+  const barkColor = '#8a9aa3'; // frost-grey-blue willow bark, not a literal brown trunk
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(sway);
+  ctx.scale(1 + flashAmount * 0.08 + stomp * 0.12, 1 + flashAmount * 0.08 - stomp * 0.06);
+  ctx.translate(-x, -y);
+
+  if (glow) {
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = 22;
+  }
+
+  const legSpread = size * 0.32;
+  const legY = y + size * 0.2;
+  drawSalixLimb(ctx, x - legSpread, legY, size * 0.95, size * 0.34, 0.06, barkColor);
+  drawSalixLimb(ctx, x + legSpread, legY, size * 0.95, size * 0.34, -0.06, barkColor);
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, size * 0.62, size * 0.78, 0, 0, Math.PI * 2);
+  ctx.fill();
+  applyBlobShading(ctx, x, y, size * 0.6);
+
+  // frost mantle across the shoulders
+  ctx.beginPath();
+  ctx.ellipse(x, y - size * 0.5, size * 0.6, size * 0.28, 0, Math.PI, 0);
+  ctx.closePath();
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+
+  // arms — raised right as a stomp lands, for a dynamic "about to slam"/
+  // "just slammed" read rather than a static idle pose.
+  const armRaise = stomp * 0.6;
+  drawSalixLimb(ctx, x - size * 0.55, y - size * 0.2, size * 0.85, size * 0.3, Math.PI * 0.62 - armRaise, barkColor);
+  drawSalixLimb(ctx, x + size * 0.55, y - size * 0.2, size * 0.85, size * 0.3, -Math.PI * 0.62 + armRaise * 0.4, barkColor);
+
+  const headY = y - size * 0.95;
+  ctx.fillStyle = '#eef6fa';
+  ctx.beginPath();
+  ctx.arc(x, headY, size * 0.38, 0, Math.PI * 2);
+  ctx.fill();
+  applyBlobShading(ctx, x, headY, size * 0.36);
+
+  // frost brow
+  ctx.beginPath();
+  ctx.ellipse(x, headY - size * 0.12, size * 0.34, size * 0.14, 0, Math.PI, 0);
+  ctx.closePath();
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+
+  // glowing icy eyes
+  const eyeGlow = 0.6 + 0.4 * Math.sin(time * 2.2);
+  ctx.fillStyle = `rgba(120, 220, 255, ${eyeGlow})`;
+  ctx.beginPath();
+  ctx.arc(x - size * 0.13, headY + size * 0.03, size * 0.06, 0, Math.PI * 2);
+  ctx.arc(x + size * 0.13, headY + size * 0.03, size * 0.06, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+
+  drawIcicleRing(ctx, x, y, size, time);
+
+  if (stomp > 0) {
+    ctx.save();
+    ctx.globalAlpha = stomp * 0.7;
+    ctx.strokeStyle = '#b3e5fc';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y + size * 0.9, size * (1.2 + (1 - stomp) * 1.4), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   drawProdigyAura(ctx, x, y, size, time);
 }
