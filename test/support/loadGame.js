@@ -442,17 +442,29 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // Pesticide (Barks Shop item 1, piece 2 of the Barks feature): lets a
       // test drive the actual activation/cooldown logic directly and read
       // its own per-run cooldown state, same convention as every other
-      // mutable top-level binding's getter above.
-      PESTICIDE_DAMAGE, PESTICIDE_COOLDOWN,
+      // mutable top-level binding's getter above. Cooldown follow-up
+      // (direct request): switched from a real-time countdown to a
+      // round-based one (PESTICIDE_COOLDOWN_ROUNDS/
+      // pesticideCooldownUntilRound), matching Fertilizer's own round-based
+      // tracking.
+      PESTICIDE_DAMAGE, PESTICIDE_COOLDOWN_ROUNDS,
       canActivatePesticide, activatePesticide,
-      getPesticideCooldownRemaining: () => pesticideCooldownRemaining,
+      getPesticideCooldownRoundsRemaining,
+      getPesticideCooldownUntilRound: () => pesticideCooldownUntilRound,
+      setPesticideCooldownUntilRound: (value) => { pesticideCooldownUntilRound = value; },
       renderBarksAbilitiesSection,
       // Fertilizer (Barks Shop item 2, piece 3 of the Barks feature): lets
       // a test drive the real click-to-target flow (handleCanvasTap) and
       // the actual attack-cadence math (updateTowerAttack, via update())
       // directly, same convention as everything else in this file.
-      FERTILIZER_SPEED_MULTIPLIER, FERTILIZER_DURATION_ROUNDS,
+      // Cooldown follow-up (direct request): Fertilizer now also has its
+      // own independent 10-round cooldown (FERTILIZER_COOLDOWN_ROUNDS/
+      // fertilizerCooldownUntilRound), separate from the buff's own
+      // duration and from Pesticide's cooldown.
+      FERTILIZER_SPEED_MULTIPLIER, FERTILIZER_DURATION_ROUNDS, FERTILIZER_COOLDOWN_ROUNDS,
       canActivateFertilizer, applyFertilizer, isFertilizerActive,
+      getFertilizerCooldownRoundsRemaining,
+      getFertilizerCooldownUntilRound: () => fertilizerCooldownUntilRound,
       getFertilizerTargeting: () => fertilizerTargeting,
       setFertilizerTargeting: (value) => { fertilizerTargeting = value; },
       setRound: (value) => { round = value; },

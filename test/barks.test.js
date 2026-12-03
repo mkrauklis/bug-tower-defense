@@ -198,10 +198,12 @@ test('"start:barksShop" opens the shop, "barksshop:menu" returns to the main men
 
 // --- Pesticide (Barks Shop item 1, piece 2 of this feature) --------------
 // 50 Barks, a permanent one-time unlock, then activatable during any run:
-// 5 damage to every enemy currently on the board, then a 10-second
-// cooldown. See canActivatePesticide()/activatePesticide() in js/game.js
-// and the new 'ability:pesticide' activateRegion handler/Abilities panel
-// section (renderBarksAbilitiesSection) that exposes it.
+// 5 damage to every enemy currently on the board, then a 10-ROUND cooldown
+// (changed from a 10-second real-time cooldown — direct follow-up request,
+// for consistency with Fertilizer's own round-based duration tracking).
+// See canActivatePesticide()/activatePesticide() in js/game.js and the
+// new 'ability:pesticide' activateRegion handler/Abilities panel section
+// (renderBarksAbilitiesSection) that exposes it.
 
 test('Pesticide cannot be activated before it is unlocked', () => {
   const game = loadFullGameContext();
@@ -227,26 +229,33 @@ test('once unlocked, Pesticide deals its flat damage to every enemy on the board
 
   const after = game.getActiveEnemies().map((e) => e.health);
   after.forEach((health, i) => assert.equal(health, before[i] - game.PESTICIDE_DAMAGE));
-  assert.equal(game.getPesticideCooldownRemaining(), game.PESTICIDE_COOLDOWN);
+  assert.equal(game.getPesticideCooldownRoundsRemaining(), game.PESTICIDE_COOLDOWN_ROUNDS);
+  assert.equal(game.getPesticideCooldownUntilRound(), game.getRound() + game.PESTICIDE_COOLDOWN_ROUNDS);
 });
 
-test('Pesticide refuses to re-activate while on cooldown, then works again once it fully ticks down', () => {
+test('Pesticide refuses to re-activate while on cooldown, then works again once enough rounds pass — real time passing alone does nothing', () => {
   const game = loadFullGameContext();
   game.startGame('sandbox');
   game.setBarks(50);
   game.purchaseBarksItem('pesticide');
+  const startRound = game.getRound();
   assert.equal(game.activatePesticide(), true);
 
   assert.equal(game.canActivatePesticide(), false);
   assert.equal(game.activatePesticide(), false, 'refused — still on cooldown, must not double-fire');
 
-  // Tick just under the full cooldown — still refused.
-  for (let i = 0; i < Math.round((game.PESTICIDE_COOLDOWN - 0.1) * 60); i += 1) game.update(1 / 60);
+  // Real time passing alone must no longer recharge it — it's round-based
+  // now, not a per-frame timer (that's the whole point of this change).
+  for (let i = 0; i < 600; i += 1) game.update(1 / 60);
+  assert.equal(game.canActivatePesticide(), false, 'still refused — only the round counter matters now');
+
+  // One round short of the full cooldown — still refused.
+  game.setRound(startRound + game.PESTICIDE_COOLDOWN_ROUNDS - 1);
   assert.equal(game.canActivatePesticide(), false);
 
-  // Tick past it — now available again.
-  for (let i = 0; i < 10; i += 1) game.update(1 / 60);
-  assert.equal(game.getPesticideCooldownRemaining(), 0);
+  // The round the cooldown actually expires on — available again.
+  game.setRound(startRound + game.PESTICIDE_COOLDOWN_ROUNDS);
+  assert.equal(game.getPesticideCooldownRoundsRemaining(), 0);
   assert.equal(game.canActivatePesticide(), true);
 });
 
@@ -276,10 +285,10 @@ test('starting a new run resets Pesticide\'s cooldown, same as it resets the Bar
   game.setBarks(50);
   game.purchaseBarksItem('pesticide');
   game.activatePesticide();
-  assert.ok(game.getPesticideCooldownRemaining() > 0);
+  assert.ok(game.getPesticideCooldownRoundsRemaining() > 0);
 
   game.startGame('sandbox');
-  assert.equal(game.getPesticideCooldownRemaining(), 0);
+  assert.equal(game.getPesticideCooldownRoundsRemaining(), 0);
   assert.equal(game.canActivatePesticide(), true, 'still unlocked — it\'s a permanent account-wide purchase, not per-run');
 });
 
@@ -305,13 +314,19 @@ test('renderUI only shows the Abilities section once an item is actually unlocke
   game.setBarks(50);
   game.purchaseBarksItem('pesticide');
   assert.doesNotThrow(() => game.renderUI(ctx));
+
+  game.activatePesticide(); // now on cooldown — the disabled/grayed state must draw fine too
+  assert.doesNotThrow(() => game.renderUI(ctx));
 });
 
 // --- Fertilizer (Barks Shop item 2, piece 3 of this feature) -------------
 // 100 Barks, a permanent one-time unlock, then a two-step click-to-target
 // activation: click the ability (enters targeting mode), then click one of
 // your placed towers to boost THAT tower's attack speed by 25% for the
-// next 10 rounds. See applyFertilizer()/isFertilizerActive() and
+// next 10 rounds, then a separate 10-ROUND COOLDOWN before it can be used
+// again (direct follow-up request — independent of both the buff's own
+// 10-round duration and of Pesticide's own cooldown). See
+// applyFertilizer()/isFertilizerActive()/canActivateFertilizer() and
 // fertilizerTargeting's interception in handleCanvasTap() in js/game.js.
 
 test('Fertilizer cannot be activated before it is unlocked', () => {
@@ -340,6 +355,65 @@ test('clicking the ability arms targeting mode; clicking a placed tower applies 
   assert.equal(game.getFertilizerTargeting(), false, 'targeting mode must clear after the click, hit or not');
   assert.equal(game.isFertilizerActive(tower), true);
   assert.equal(tower.fertilizerExpiresAtRound, game.getRound() + game.FERTILIZER_DURATION_ROUNDS);
+  assert.equal(game.getFertilizerCooldownUntilRound(), game.getRound() + game.FERTILIZER_COOLDOWN_ROUNDS);
+});
+
+test('Fertilizer refuses to re-activate while on its own cooldown, then works again once enough rounds pass', () => {
+  const game = loadFullGameContext();
+  game.startGame('sandbox');
+  game.setBarks(100);
+  game.purchaseBarksItem('fertilizer');
+  const startRound = game.getRound();
+
+  const towerA = game.createTower('sunflower');
+  towerA.x = 200;
+  towerA.y = 200;
+  game.getTowers().push(towerA);
+  game.applyFertilizer(towerA);
+  assert.equal(game.canActivateFertilizer(), false, 'its own cooldown must now block the next activation');
+
+  // The ability button itself must refuse to even arm targeting mode
+  // while on cooldown — same gate the "locked" test above checks.
+  game.activateRegion({ id: 'ability:fertilizer' });
+  assert.equal(game.getFertilizerTargeting(), false);
+
+  // One round short of the full cooldown — still refused.
+  game.setRound(startRound + game.FERTILIZER_COOLDOWN_ROUNDS - 1);
+  assert.equal(game.canActivateFertilizer(), false);
+
+  // The round the cooldown actually expires on — available again.
+  game.setRound(startRound + game.FERTILIZER_COOLDOWN_ROUNDS);
+  assert.equal(game.getFertilizerCooldownRoundsRemaining(), 0);
+  assert.equal(game.canActivateFertilizer(), true);
+
+  const towerB = game.createTower('sunflower');
+  towerB.x = 300;
+  towerB.y = 300;
+  game.getTowers().push(towerB);
+  game.activateRegion({ id: 'ability:fertilizer' });
+  assert.equal(game.getFertilizerTargeting(), true, 'recharged — the button must arm targeting mode again');
+});
+
+test("Pesticide's and Fertilizer's cooldowns are fully independent — activating one never gates the other", () => {
+  const game = loadFullGameContext();
+  game.startGame('sandbox');
+  game.setBarks(150);
+  game.purchaseBarksItem('pesticide');
+  game.purchaseBarksItem('fertilizer');
+
+  const tower = game.createTower('sunflower');
+  tower.x = 200;
+  tower.y = 200;
+  game.getTowers().push(tower);
+
+  game.activatePesticide();
+  assert.ok(game.getPesticideCooldownRoundsRemaining() > 0);
+  assert.equal(game.getFertilizerCooldownRoundsRemaining(), 0, "Pesticide's activation must not touch Fertilizer's cooldown");
+  assert.equal(game.canActivateFertilizer(), true);
+
+  game.applyFertilizer(tower);
+  assert.ok(game.getFertilizerCooldownRoundsRemaining() > 0);
+  assert.ok(game.getPesticideCooldownRoundsRemaining() > 0, "Fertilizer's activation must not touch Pesticide's cooldown");
 });
 
 test('clicking empty ground while targeting cancels it without applying the buff to anything', () => {

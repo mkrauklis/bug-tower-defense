@@ -517,14 +517,24 @@ function purchaseBarksItem(key) {
 // unlocked, activatable during any run — see the new "Abilities" panel
 // section (renderBarksAbilitiesSection) and its 'ability:pesticide'
 // activateRegion handler below — for a flat 5 damage to every enemy
-// currently on the board, then a 10-second cooldown before it can fire
-// again. Reset per-run by startGame(), ticked down every frame by update().
+// currently on the board, then a 10-ROUND cooldown before it can fire
+// again. Direct follow-up request: changed from a 10-SECOND real-time
+// cooldown to a round-based one, for consistency with Fertilizer's own
+// round-based duration tracking below — tracked the same way
+// (pesticideCooldownUntilRound, an absolute expiry round compared against
+// the live `round` global) rather than a per-frame countdown, which is why
+// update() no longer needs to tick anything for this every frame. Reset
+// per-run by startGame().
 const PESTICIDE_DAMAGE = 5;
-const PESTICIDE_COOLDOWN = 10; // seconds
-let pesticideCooldownRemaining = 0;
+const PESTICIDE_COOLDOWN_ROUNDS = 10;
+let pesticideCooldownUntilRound = 0;
 
 function canActivatePesticide() {
-  return gameState === 'playing' && isBarksItemUnlocked('pesticide') && pesticideCooldownRemaining <= 0;
+  return gameState === 'playing' && isBarksItemUnlocked('pesticide') && round >= pesticideCooldownUntilRound;
+}
+
+function getPesticideCooldownRoundsRemaining() {
+  return Math.max(0, pesticideCooldownUntilRound - round);
 }
 
 function activatePesticide() {
@@ -537,7 +547,7 @@ function activatePesticide() {
   // picks up any kills/bounty the very next frame, same as it already does
   // for every other damage source.
   activeEnemies.forEach((enemy) => damageEnemy(enemy, PESTICIDE_DAMAGE));
-  pesticideCooldownRemaining = PESTICIDE_COOLDOWN;
+  pesticideCooldownUntilRound = round + PESTICIDE_COOLDOWN_ROUNDS;
   return true;
 }
 
@@ -546,12 +556,15 @@ function activatePesticide() {
 // button (which enters "pick a tower" mode, see fertilizerTargeting below
 // and its handleCanvasTap() interception) then click one of your placed
 // towers to boost THAT tower's attack speed by 25% for the next 10 rounds.
-// No cost-per-use and no cooldown were specified (unlike Pesticide, which
-// explicitly has one) — it's reusable on any tower, any time, as many
-// times as the player likes; re-applying to the same tower just refreshes
-// its own 10-round window rather than stacking multiplicatively.
+// Direct follow-up request: Fertilizer now also has its own 10-round
+// cooldown, independent of Pesticide's (using one never gates the other)
+// and independent of the buff's own 10-round duration on the targeted
+// tower — tracked the exact same absolute-expiry-round way as both of
+// those, via fertilizerCooldownUntilRound below.
 const FERTILIZER_SPEED_MULTIPLIER = 1 / 1.25; // a 25% faster attack cadence = a 20% shorter interval
 const FERTILIZER_DURATION_ROUNDS = 10;
+const FERTILIZER_COOLDOWN_ROUNDS = 10;
+let fertilizerCooldownUntilRound = 0;
 
 // True while the player has clicked the Fertilizer button and is now
 // expected to click a placed tower to apply it to (or click empty
@@ -563,7 +576,11 @@ const FERTILIZER_DURATION_ROUNDS = 10;
 let fertilizerTargeting = false;
 
 function canActivateFertilizer() {
-  return gameState === 'playing' && isBarksItemUnlocked('fertilizer');
+  return gameState === 'playing' && isBarksItemUnlocked('fertilizer') && round >= fertilizerCooldownUntilRound;
+}
+
+function getFertilizerCooldownRoundsRemaining() {
+  return Math.max(0, fertilizerCooldownUntilRound - round);
 }
 
 // `round + FERTILIZER_DURATION_ROUNDS` rather than a plain countdown
@@ -572,9 +589,13 @@ function canActivateFertilizer() {
 // startNextRound(), Horde's own manual `round += 1`, even Sandbox where
 // round never advances at all — there the buff is simply permanent, the
 // same "no real consequences" spirit Sandbox already has elsewhere) with
-// no extra bookkeeping needed anywhere else.
+// no extra bookkeeping needed anywhere else. Starting the cooldown here
+// (rather than in activateRegion's 'ability:fertilizer' handler, which
+// only enters targeting mode) keeps it tied to an actual application
+// landing on a tower, same moment the buff itself starts.
 function applyFertilizer(tower) {
   tower.fertilizerExpiresAtRound = round + FERTILIZER_DURATION_ROUNDS;
+  fertilizerCooldownUntilRound = round + FERTILIZER_COOLDOWN_ROUNDS;
 }
 
 function isFertilizerActive(tower) {
@@ -624,7 +645,8 @@ function startGame(modeKey) {
   round = 1;
   barksAwardedThisRun = false;
   barksAwardBanner = null;
-  pesticideCooldownRemaining = 0;
+  pesticideCooldownUntilRound = 0;
+  fertilizerCooldownUntilRound = 0;
   fertilizerTargeting = false;
   money = STARTING_MONEY;
   playerHealth = PLAYER_STARTING_HEALTH;
@@ -1868,7 +1890,6 @@ function update(deltaSeconds) {
   updateConsumedTowerEffects(deltaSeconds);
   updateFloatingTexts(deltaSeconds);
   updateBarksAwardBanner(deltaSeconds);
-  if (pesticideCooldownRemaining > 0) pesticideCooldownRemaining = Math.max(0, pesticideCooldownRemaining - deltaSeconds);
 
   // Horde Mode has no wave boundary to auto-continue across — it paces
   // itself independently of autoContinue/activeEnemies, via its own timer.
@@ -2886,13 +2907,16 @@ function renderBarksAbilitiesSection(ctx, x, width, startY) {
   y += 22;
 
   if (isBarksItemUnlocked('pesticide')) {
-    const onCooldown = pesticideCooldownRemaining > 0;
+    const cooldownRounds = getPesticideCooldownRoundsRemaining();
+    const onCooldown = cooldownRounds > 0;
     uiDrawButton(ctx, {
       x,
       y,
       w: width,
       h: 30,
-      label: onCooldown ? `Pesticide — ${Math.ceil(pesticideCooldownRemaining)}s` : `Pesticide (${PESTICIDE_DAMAGE} dmg, all enemies)`,
+      label: onCooldown
+        ? `Pesticide — ${cooldownRounds} round${cooldownRounds === 1 ? '' : 's'}`
+        : `Pesticide (${PESTICIDE_DAMAGE} dmg, all enemies)`,
       state: onCooldown ? 'disabled' : 'accent',
       hovered: Boolean(hoverRegion) && hoverRegion.id === 'ability:pesticide' && !onCooldown,
     });
@@ -2901,14 +2925,20 @@ function renderBarksAbilitiesSection(ctx, x, width, startY) {
   }
 
   if (isBarksItemUnlocked('fertilizer')) {
+    const cooldownRounds = getFertilizerCooldownRoundsRemaining();
+    const onCooldown = cooldownRounds > 0 && !fertilizerTargeting;
     uiDrawButton(ctx, {
       x,
       y,
       w: width,
       h: 30,
-      label: fertilizerTargeting ? 'Click a tower…' : 'Fertilizer (+25% speed, 10 rounds)',
-      state: 'accent',
-      hovered: Boolean(hoverRegion) && hoverRegion.id === 'ability:fertilizer',
+      label: fertilizerTargeting
+        ? 'Click a tower…'
+        : onCooldown
+          ? `Fertilizer — ${cooldownRounds} round${cooldownRounds === 1 ? '' : 's'}`
+          : 'Fertilizer (+25% speed, 10 rounds)',
+      state: onCooldown ? 'disabled' : 'accent',
+      hovered: Boolean(hoverRegion) && hoverRegion.id === 'ability:fertilizer' && !onCooldown,
     });
     uiRegisterRegion('ability:fertilizer', x, y, width, 30, {});
     y += 38;
@@ -4529,15 +4559,22 @@ function getTooltipLines(region) {
   }
 
   if (region.id === 'ability:pesticide') {
-    return pesticideCooldownRemaining > 0
-      ? [`Recharging — ${Math.ceil(pesticideCooldownRemaining)}s left.`]
-      : [`Deals ${PESTICIDE_DAMAGE} damage to every enemy on the board.`, `Then a ${PESTICIDE_COOLDOWN}-second cooldown.`];
+    const cooldownRounds = getPesticideCooldownRoundsRemaining();
+    return cooldownRounds > 0
+      ? [`Recharging — ${cooldownRounds} round${cooldownRounds === 1 ? '' : 's'} left.`]
+      : [`Deals ${PESTICIDE_DAMAGE} damage to every enemy on the board.`, `Then a ${PESTICIDE_COOLDOWN_ROUNDS}-round cooldown.`];
   }
 
   if (region.id === 'ability:fertilizer') {
-    return fertilizerTargeting
-      ? ['Click a placed tower to apply it (or click elsewhere to cancel).']
-      : ['Click, then click a placed tower:', `+25% attack speed for ${FERTILIZER_DURATION_ROUNDS} rounds.`];
+    if (fertilizerTargeting) return ['Click a placed tower to apply it (or click elsewhere to cancel).'];
+    const cooldownRounds = getFertilizerCooldownRoundsRemaining();
+    return cooldownRounds > 0
+      ? [`Recharging — ${cooldownRounds} round${cooldownRounds === 1 ? '' : 's'} left.`]
+      : [
+          'Click, then click a placed tower:',
+          `+25% attack speed for ${FERTILIZER_DURATION_ROUNDS} rounds.`,
+          `Then a ${FERTILIZER_COOLDOWN_ROUNDS}-round cooldown.`,
+        ];
   }
 
   return [];
