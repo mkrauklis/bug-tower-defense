@@ -473,6 +473,11 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // instead of the old button list; renderWorldMap/getMapDifficultyLabel
       // are the new overlay it opens into via the Guide NPC.
       renderWorldMap, getMapDifficultyLabel, MAP_DIFFICULTY_MULTIPLIER,
+      // Front-on sunset-backdrop follow-up (direct request, with a
+      // reference screenshot): lets a test confirm the sky is actually
+      // drawn as the expected band stack rather than only checking
+      // renderMenu() doesn't throw.
+      TOWN_SKY_BANDS,
     };
     `,
     context

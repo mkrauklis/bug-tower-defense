@@ -3313,18 +3313,69 @@ function drawTownBush(ctx, x, y, radius) {
   applyBlobShading(ctx, x, y, radius);
 }
 
+// Sunset sky bands, top (dusk purple) to horizon (warm orange) — direct
+// follow-up request (with a reference screenshot): a front-on town scene
+// with a sunset backdrop, Bloons-TD-hub-menu style. Flat horizontal color
+// bands rather than a real canvas gradient, same reason
+// drawHollowSplashMoon's own halo avoids createRadialGradient — this way
+// rendering never depends on gradient/addColorStop support existing on
+// whatever ctx it's drawn against (a plain recording-stub ctx in a test
+// included) — and it also reads as more "flat/chunky," not less, matching
+// the game's existing art convention better than a smooth gradient would.
+const TOWN_SKY_BANDS = ['#2b2250', '#4a2f5e', '#7a3f5e', '#c1505a', '#e8793f', '#ffb15c'];
+
+function drawTownSky(ctx, groundY) {
+  const bandHeight = groundY / TOWN_SKY_BANDS.length;
+  TOWN_SKY_BANDS.forEach((color, i) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, i * bandHeight, logicalWidth, bandHeight + 1); // +1 to paper over band seams
+  });
+}
+
+// Low sunset sun, half-tucked behind the horizon — same layered-translucent-
+// ring halo technique drawHollowSplashMoon uses, for the same "no gradient
+// dependency" reason noted on TOWN_SKY_BANDS above.
+function drawTownSun(ctx, x, y, radius) {
+  for (let i = 3; i >= 1; i -= 1) {
+    ctx.beginPath();
+    ctx.arc(x, y, radius * (1 + i * 0.4), 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 196, 120, ${0.06 * i})`;
+    ctx.fill();
+  }
+  ctx.fillStyle = '#ffdf8a';
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// A simple flattened hill silhouette straddling the horizon — pure
+// background depth, never clickable.
+function drawTownHill(ctx, x, y, width, height, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, width / 2, height / 2, 0, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+}
+
 // A new, original backdrop (deliberately NOT drawForestCabin/map.js terrain
 // reuse — Deep Forest's own cabin decor already renders behind renderMenu
 // today via renderMenuBackdrop below being called from the old menu too, so
 // reusing it verbatim for the new Shop building would read as an odd visual
-// duplicate). Flat dusk sky + packed-dirt ground + a simple path, matching
-// the game's existing chunky/flat-shape convention rather than inventing a
-// new art style.
+// duplicate). A front-on sunset-town composition — sky, a sun low on the
+// horizon, distant hill silhouettes, then packed-dirt ground with a simple
+// path — matching the game's existing chunky/flat-shape convention rather
+// than inventing a new art style.
 function renderTownBackdrop(ctx) {
-  const groundY = logicalHeight * 0.3;
+  const groundY = logicalHeight * 0.34;
 
-  ctx.fillStyle = '#241f1e';
-  ctx.fillRect(0, 0, logicalWidth, groundY);
+  drawTownSky(ctx, groundY);
+  drawTownSun(ctx, logicalWidth * 0.5, groundY * 0.82, logicalWidth * 0.07);
+
+  drawTownHill(ctx, logicalWidth * 0.18, groundY + 6, logicalWidth * 0.46, 70, '#3a2440');
+  drawTownHill(ctx, logicalWidth * 0.82, groundY + 6, logicalWidth * 0.5, 80, '#44263c');
+  drawTownHill(ctx, logicalWidth * 0.5, groundY + 10, logicalWidth * 0.6, 56, '#512c38');
+
   ctx.fillStyle = '#4a3b24';
   ctx.fillRect(0, groundY, logicalWidth, logicalHeight - groundY);
 

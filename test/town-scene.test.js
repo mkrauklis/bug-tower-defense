@@ -38,6 +38,29 @@ test('the Town scene renders without throwing, with or without a hovered prop', 
   assert.doesNotThrow(() => game.renderMenu(ctx));
 });
 
+// Front-on sunset-backdrop follow-up (direct request, with a reference
+// screenshot of a Bloons-TD-style town hub): a sunset sky (dusk purple at
+// the top fading to warm orange at the horizon), a low sun, and distant
+// hill silhouettes, behind the same front-on prop layout — built from flat
+// color bands, not a real canvas gradient, same reason
+// drawHollowSplashMoon's own halo avoids createRadialGradient (so it never
+// depends on gradient/addColorStop support existing on whatever ctx it's
+// drawn against, this lightweight test stub included).
+test('the sunset sky is a real multi-band stack, not a single flat fill, and still renders fine in the narrow/stacked layout', () => {
+  const game = loadFullGameContext();
+  assert.ok(game.TOWN_SKY_BANDS.length >= 4, 'should be several distinct bands, not just one or two');
+  assert.notEqual(
+    game.TOWN_SKY_BANDS[0],
+    game.TOWN_SKY_BANDS[game.TOWN_SKY_BANDS.length - 1],
+    'top and horizon bands should be different colors (dusk -> sunset), not a flat fill'
+  );
+
+  game.getWindow().innerWidth = 420;
+  game.applyLayout();
+  assert.equal(game.getLayoutMode(), 'stacked');
+  assert.doesNotThrow(() => game.renderMenu(makeNoopCtx()));
+});
+
 test('the Town scene registers all 4 props at their real drawn positions, hit-testable via uiHitTest', () => {
   const game = loadFullGameContext();
   const ctx = makeNoopCtx();
