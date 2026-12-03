@@ -498,6 +498,13 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // instead of the old button list; renderWorldMap/getMapDifficultyLabel
       // are the new overlay it opens into via the Guide NPC.
       renderWorldMap, getMapDifficultyLabel, MAP_DIFFICULTY_MULTIPLIER,
+      // World Map single-landmass rework (direct follow-up request,
+      // relayed from the peer session): drawWorldMapIsland (map.js) is
+      // the new backdrop renderWorldMap draws instead of the old 4x2
+      // grid of renderMapPreview() tiles; WORLD_MAP_REGION_LAYOUT is the
+      // one shared table both the island art and renderWorldMap's own
+      // pin placement read from.
+      drawWorldMapIsland, WORLD_MAP_REGION_LAYOUT,
       // Front-on sunset-backdrop follow-up (direct request, with a
       // reference screenshot): lets a test confirm the sky is actually
       // drawn as the expected band stack rather than only checking

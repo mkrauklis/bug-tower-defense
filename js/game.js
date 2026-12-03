@@ -3757,6 +3757,16 @@ function renderMenu(ctx) {
 // ('worldmap:play:<id>' -> selectedMap = map; gameState = 'modeSelect'),
 // so starting a run from here is identical to starting it from the old
 // carousel — this is purely a new front-end entry point.
+//
+// Rework (direct follow-up request, relayed from the peer session): the
+// backdrop used to be a 4x2 grid of isolated renderMapPreview() tiles, one
+// per map. It's now drawWorldMapIsland() (map.js) — a single combined
+// landmass illustration where each map is its own region blended into one
+// coherent island — with every pin positioned over its own region via
+// WORLD_MAP_REGION_LAYOUT (map.js), the SAME table the island art itself
+// reads, so the label and the spot it names can never drift apart. The
+// interaction model is unchanged: same region ids, same hover/click/
+// tooltip routing, same mode-select hand-off.
 // ---------------------------------------------------------------------------
 
 // Difficulty label shown on each pin, derived from the one existing
@@ -3776,66 +3786,77 @@ function renderWorldMap(ctx) {
   ctx.fillRect(0, 0, logicalWidth, logicalHeight);
   drawMenuTitle(ctx, 'World Map', 'Pick a biome, then a mode');
 
-  const maps = listAllMaps();
-  const cols = 4;
-  const gap = 20;
-  const marginX = 60;
-  const tileWidth = (logicalWidth - marginX * 2 - gap * (cols - 1)) / cols;
-  const tileHeight = tileWidth * 0.56;
-  const pinHeight = 64;
-  const gridTop = 128;
+  const areaX = 44;
+  const areaY = 108;
+  const areaWidth = logicalWidth - areaX * 2;
+  const areaHeight = logicalHeight - areaY - 70;
+  drawWorldMapIsland(ctx, areaX, areaY, areaWidth, areaHeight, animationTime);
 
-  maps.forEach((map, i) => {
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    const tileX = marginX + col * (tileWidth + gap);
-    const pinY = gridTop + row * (tileHeight + pinHeight + gap);
-    const tileY = pinY + pinHeight;
-    const centerX = tileX + tileWidth / 2;
+  const cx = areaX + areaWidth / 2;
+  const cy = areaY + areaHeight / 2;
+  const islandRx = areaWidth * 0.33;
+  const islandRy = areaHeight * 0.42;
+
+  listAllMaps().forEach((map) => {
+    const region = WORLD_MAP_REGION_LAYOUT[map.id];
+    // Water bays (Whirlpool/Deep Sea) sit a little further out from
+    // center than their own land neighbors, matching the same *1.2 pad
+    // drawWorldMapIsland uses to place their tinted patch in open water.
+    const spotX = cx + region.fx * islandRx * (region.land ? 1 : 1.2);
+    const spotY = cy + region.fy * islandRy * (region.land ? 1 : 1.2);
 
     const difficulty = getMapDifficultyLabel(map.terrain);
     const playRegionId = `worldmap:play:${map.id}`;
     const playHovered = Boolean(hoverRegion) && hoverRegion.id === playRegionId;
 
-    ctx.fillStyle = '#f0f0f0';
-    ctx.font = 'bold 13px sans-serif';
+    // The label/Play card always floats above its own spot, clamped so it
+    // never draws above the title — a thin marker line + dot ties it back
+    // to the exact point on the island/bay it names.
+    const cardTop = Math.max(areaY + 4, spotY - 76);
+    const cardBottom = cardTop + 54;
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(spotX, cardBottom);
+    ctx.lineTo(spotX, spotY - 4);
+    ctx.stroke();
+    ctx.fillStyle = difficulty.color;
+    ctx.beginPath();
+    ctx.arc(spotX, spotY, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#f8f8f8';
+    ctx.font = 'bold 12px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText(map.name, centerX, pinY);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+    ctx.shadowBlur = 4;
+    ctx.fillText(map.name, spotX, cardTop);
 
     ctx.fillStyle = difficulty.color;
-    ctx.font = 'bold 11px sans-serif';
-    ctx.fillText(difficulty.label, centerX, pinY + 17);
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillText(difficulty.label, spotX, cardTop + 15);
+    ctx.shadowBlur = 0;
 
-    const playWidth = 86;
-    const playHeight = 24;
+    const playWidth = 78;
+    const playHeight = 22;
+    const playX = spotX - playWidth / 2;
+    const playY = cardTop + 30;
     uiDrawButton(ctx, {
-      x: centerX - playWidth / 2,
-      y: pinY + 34,
+      x: playX,
+      y: playY,
       w: playWidth,
       h: playHeight,
       label: 'Play',
       state: 'accent',
       hovered: playHovered,
     });
-    uiRegisterRegion(playRegionId, centerX - playWidth / 2, pinY + 34, playWidth, playHeight, { map });
-
-    uiRoundRect(ctx, tileX, tileY, tileWidth, tileHeight, 8);
-    ctx.fillStyle = '#10131a';
-    ctx.fill();
-    if (playHovered) {
-      ctx.shadowColor = `${difficulty.color}80`;
-      ctx.shadowBlur = 10;
-    }
-    ctx.strokeStyle = playHovered ? difficulty.color : '#3a4050';
-    ctx.lineWidth = playHovered ? 2 : 1;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-    renderMapPreview(ctx, map, tileX, tileY, tileWidth, tileHeight, animationTime);
+    uiRegisterRegion(playRegionId, playX, playY, playWidth, playHeight, { map });
   });
 
   const backWidth = 120;
-  const backY = gridTop + 2 * (tileHeight + pinHeight + gap) - gap + 16;
+  const backY = logicalHeight - 54;
   uiDrawButton(ctx, {
     x: logicalWidth / 2 - backWidth / 2,
     y: backY,

@@ -4578,6 +4578,325 @@ function renderMapPreview(ctx, map, x, y, width, height, time = 0) {
   ctx.restore();
 }
 
+// ---------------------------------------------------------------------------
+// World Map rework (direct follow-up request, relayed from the peer
+// session): "Change the World Map from 8 separate renderMapPreview() tiles
+// into ONE single combined landmass/island illustration, where each of the
+// 8 maps is its own region within that one continuous terrain instead of
+// an isolated preview box." This replaces the old per-map grid-of-tiles
+// backdrop with a single drawWorldMapIsland() illustration below — one
+// irregular island, surrounded by ocean, with each real map as its own
+// themed region blended into the coastline (not a literal recreation of
+// the reference image's realistic painted-map look; same flat-shape,
+// grain-texture pixelated style as everything else in this file).
+// renderWorldMap() in game.js is the only caller: it still draws the same
+// pin stack (name/difficulty/Play button) and registers the same
+// 'worldmap:play:<id>' region per map it always did — this file only
+// supplies the backdrop art, plus WORLD_MAP_REGION_LAYOUT below so the pin
+// stacks and the regions they label are read from one shared source of
+// truth instead of two separately-maintained layouts drifting apart.
+// ---------------------------------------------------------------------------
+
+// Each entry is a fractional offset from the island's own center (fx, fy),
+// scaled at draw time by the island's own half-width/half-height — not
+// raw pixels, so this one layout works at whatever box renderWorldMap()
+// happens to pass in. Six are real land regions with their own blob (rx/
+// ry, also fractional); Whirlpool and Deep Sea carry `land: false` and no
+// blob at all — per the request, these two are coastal water BAYS carved
+// directly into the island's own coastline (see ISLAND_OUTLINE_FACTORS
+// below, which dips well under 1 at each one's own angle) rather than
+// land, so the surrounding ocean shows straight through them; they get
+// only a tinted water patch + icon once the island itself is drawn.
+const WORLD_MAP_REGION_LAYOUT = {
+  deepForest: { fx: 0, fy: 0.03, rx: 0.34, ry: 0.34, land: true, color: '#3f6b35' },
+  tundra: { fx: 0, fy: -0.66, rx: 0.27, ry: 0.24, land: true, color: '#dde8ef' },
+  volcanic: { fx: 0.52, fy: -0.46, rx: 0.25, ry: 0.23, land: true, color: '#4a2318' },
+  caves: { fx: 0.7, fy: 0.05, rx: 0.23, ry: 0.25, land: true, color: '#5c5c5c' },
+  savanah: { fx: 0.03, fy: 0.68, rx: 0.26, ry: 0.23, land: true, color: '#c8a35a' },
+  marshland: { fx: -0.55, fy: 0.46, rx: 0.25, ry: 0.22, land: true, color: '#43431f' },
+  whirlpool: { fx: -0.74, fy: -0.06, land: false, color: '#2f7a9c' },
+  deepSea: { fx: 0.56, fy: 0.62, land: false, color: '#0b1f33' },
+};
+
+// Coastline radius multiplier at 16 points around the island, index 0 due
+// north and increasing clockwise in 22.5-degree steps (see
+// buildRingPoints below for how an index maps to an actual angle). Bulges
+// (>1) sit at each land region's own direction (tundra north, volcanic
+// northeast, caves east, savanah south, marshland southwest); the two
+// deep dips (<1) at index 6 (southeast) and index 12 (west) are the
+// Deep Sea and Whirlpool bays respectively — the coastline itself is what
+// actually carves those two regions out of the landmass, not a fill color.
+const ISLAND_OUTLINE_FACTORS = [
+  1.18, 1.05, 1.22, 1.05, 1.12, 0.9, 0.55, 0.85,
+  1.1, 1.05, 1.0, 0.75, 0.52, 0.8, 0.95, 1.05,
+];
+
+// Reused for every land region's own blob silhouette — a single mild
+// zigzag ring is enough that six differently-sized/differently-proportioned
+// ellipses (each region has its own rx/ry) each still come out looking
+// like a distinct hand-drawn landmass rather than a perfect ellipse,
+// without needing a bespoke point list per region.
+const LAND_BLOB_FACTORS = [1, 0.86, 1.1, 0.9, 1.06, 0.84, 1.08, 0.92];
+
+// World Map's own grain scatter — same buildGrainSpecks()/drawGrain()
+// primitive every terrain/tower/UI-panel texture pass already uses (see
+// GROUND_GRAIN_SPECKS above and drawUIPanelGrain in ui.js), just with its
+// own seeds so this layer's own speckle positions don't line up with
+// either of theirs.
+const WORLD_MAP_GRAIN_SPECKS = buildGrainSpecks(240, 900, 420, 3, 33.1, 61.7, 19.4);
+
+// Classic "smooth blob through control points" technique: each point in
+// `points` is a quadratic-curve CONTROL point, with the path actually
+// passing through the midpoint between each consecutive pair — the same
+// shape every hand-drawn organic blob in vector art tooling uses, which
+// is what turns a ring of raw polygon vertices into a soft, rounded
+// coastline/region edge instead of a faceted one. Shared by the island
+// outline and every land region's own blob below.
+function drawSmoothBlobPath(ctx, points) {
+  const n = points.length;
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const start = mid(points[n - 1], points[0]);
+  ctx.beginPath();
+  ctx.moveTo(start.x, start.y);
+  for (let i = 0; i < n; i += 1) {
+    const cur = points[i];
+    const next = points[(i + 1) % n];
+    const m = mid(cur, next);
+    ctx.quadraticCurveTo(cur.x, cur.y, m.x, m.y);
+  }
+  ctx.closePath();
+}
+
+// Builds the control-point ring drawSmoothBlobPath above needs: `factors`
+// is read clockwise starting due north (index 0 = straight up), matching
+// ISLAND_OUTLINE_FACTORS/LAND_BLOB_FACTORS's own documented convention.
+function buildRingPoints(cx, cy, rx, ry, factors) {
+  const n = factors.length;
+  const points = [];
+  for (let i = 0; i < n; i += 1) {
+    const angle = (i / n) * Math.PI * 2;
+    const dx = Math.sin(angle);
+    const dy = -Math.cos(angle);
+    const f = factors[i];
+    points.push({ x: cx + dx * rx * f, y: cy + dy * ry * f });
+  }
+  return points;
+}
+
+// Small flat-shape, grain-style accent per region — deliberately light
+// (2-4 tiny primitives each), just enough that each patch reads as its
+// own biome at a glance before a player ever reads its name label:
+// forest gets pines, tundra a snow-capped rise, volcanic a glowing lava
+// cone, caves a cluster of rock humps, savanah a dune + cactus, marshland
+// a couple of reeds over a dark puddle, and the two water bays a slow
+// rotating whirlpool spiral / a few wave chevrons respectively.
+function drawWorldMapRegionDecor(ctx, id, cx, cy, r, time) {
+  ctx.save();
+  if (id === 'deepForest') {
+    [[-0.5, 0.1], [0.3, -0.25], [0.05, 0.35]].forEach(([dx, dy]) => {
+      const px = cx + dx * r;
+      const py = cy + dy * r;
+      const h = r * 0.5;
+      ctx.fillStyle = '#5a3b22';
+      ctx.fillRect(px - h * 0.07, py, h * 0.14, h * 0.3);
+      ctx.fillStyle = '#2d4f22';
+      ctx.beginPath();
+      ctx.moveTo(px, py - h * 0.9);
+      ctx.lineTo(px - h * 0.4, py + h * 0.05);
+      ctx.lineTo(px + h * 0.4, py + h * 0.05);
+      ctx.closePath();
+      ctx.fill();
+    });
+  } else if (id === 'tundra') {
+    ctx.fillStyle = '#b9d3e0';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r * 0.7);
+    ctx.lineTo(cx - r * 0.55, cy + r * 0.3);
+    ctx.lineTo(cx + r * 0.55, cy + r * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f4fbff';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r * 0.7);
+    ctx.lineTo(cx - r * 0.2, cy - r * 0.2);
+    ctx.lineTo(cx + r * 0.2, cy - r * 0.2);
+    ctx.closePath();
+    ctx.fill();
+  } else if (id === 'volcanic') {
+    ctx.fillStyle = '#2a1510';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r * 0.75);
+    ctx.lineTo(cx - r * 0.5, cy + r * 0.3);
+    ctx.lineTo(cx + r * 0.5, cy + r * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = `rgba(255, 110, 20, ${0.55 + Math.sin(time * 2) * 0.2})`;
+    ctx.beginPath();
+    ctx.arc(cx, cy - r * 0.68, r * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (id === 'caves') {
+    [[-0.3, 0.1, 1], [0.25, -0.1, 0.8], [0.0, 0.3, 0.65]].forEach(([dx, dy, s]) => {
+      ctx.fillStyle = '#4a4a4a';
+      ctx.beginPath();
+      ctx.ellipse(cx + dx * r, cy + dy * r, r * 0.3 * s, r * 0.22 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      applyBlobShading(ctx, cx + dx * r, cy + dy * r, r * 0.25 * s);
+    });
+  } else if (id === 'savanah') {
+    ctx.strokeStyle = '#a37f3f';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.1, cy + r * 0.35, r * 0.5, Math.PI * 1.05, Math.PI * 1.75);
+    ctx.stroke();
+    const px = cx + r * 0.3;
+    const py = cy - r * 0.15;
+    ctx.strokeStyle = '#3f6b2e';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(px, py + r * 0.35);
+    ctx.lineTo(px, py - r * 0.3);
+    ctx.moveTo(px, py - r * 0.05);
+    ctx.lineTo(px - r * 0.18, py - r * 0.22);
+    ctx.moveTo(px, py - r * 0.15);
+    ctx.lineTo(px + r * 0.18, py - r * 0.32);
+    ctx.stroke();
+  } else if (id === 'marshland') {
+    ctx.fillStyle = 'rgba(10, 20, 15, 0.5)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + r * 0.25, r * 0.4, r * 0.18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#6b7a3f';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    [-0.25, 0, 0.25].forEach((dx) => {
+      ctx.beginPath();
+      ctx.moveTo(cx + dx * r, cy + r * 0.2);
+      ctx.quadraticCurveTo(cx + dx * r + r * 0.08, cy - r * 0.1, cx + dx * r + r * 0.03, cy - r * 0.45);
+      ctx.stroke();
+    });
+  } else if (id === 'whirlpool') {
+    ctx.strokeStyle = 'rgba(180, 230, 245, 0.8)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i += 1) {
+      const spin = time * 1.4 + i * 1.3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * (0.2 + i * 0.22), spin, spin + Math.PI * 1.3);
+      ctx.stroke();
+    }
+  } else if (id === 'deepSea') {
+    ctx.strokeStyle = 'rgba(150, 200, 230, 0.7)';
+    ctx.lineWidth = 2;
+    [-0.3, 0, 0.3].forEach((dy, i) => {
+      const bob = Math.sin(time * 1.6 + i) * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - r * 0.35, cy + dy * r + bob);
+      ctx.lineTo(cx, cy + dy * r - r * 0.12 + bob);
+      ctx.lineTo(cx + r * 0.35, cy + dy * r + bob);
+      ctx.stroke();
+    });
+  }
+  ctx.restore();
+}
+
+// The island illustration itself. `x, y, width, height` is just the
+// screen area renderWorldMap() wants it drawn into (title/back-button
+// chrome stays in game.js) — everything here is computed relative to
+// that box, so it has no fixed pixel assumptions of its own.
+function drawWorldMapIsland(ctx, x, y, width, height, time) {
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  const islandRx = width * 0.33;
+  const islandRy = height * 0.42;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, width, height);
+  ctx.clip();
+
+  // Open ocean, plus a handful of drifting wave-crest arcs for texture —
+  // same flat-shape convention as everything else, nothing photographic.
+  ctx.fillStyle = '#0c2234';
+  ctx.fillRect(x, y, width, height);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 14; i += 1) {
+    const wx = x + ((i * 97 + time * 10) % width);
+    const wy = y + ((i * 53) % height);
+    ctx.beginPath();
+    ctx.arc(wx, wy, 9 + (i % 3) * 4, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+  }
+
+  const islandPoints = buildRingPoints(cx, cy, islandRx, islandRy, ISLAND_OUTLINE_FACTORS);
+
+  // Sandy beach fringe: the same outline shape drawn slightly larger
+  // first, so a thin sandy ring peeks out from under the land fill at
+  // the actual coastline all the way around.
+  ctx.fillStyle = '#d8c389';
+  drawSmoothBlobPath(ctx, buildRingPoints(cx, cy, islandRx * 1.045, islandRy * 1.045, ISLAND_OUTLINE_FACTORS));
+  ctx.fill();
+
+  ctx.save();
+  drawSmoothBlobPath(ctx, islandPoints);
+  ctx.clip();
+
+  // Base land fill underneath every region, so there's never a gap
+  // between two regions' own blobs even where neither quite reaches.
+  ctx.fillStyle = '#4a6a38';
+  ctx.fillRect(x, y, width, height);
+
+  // deepForest first (central, the biggest single region) so the 5
+  // outer regions can each paint over its own edge on top of it with no
+  // visible seam between neighboring biomes.
+  ['deepForest', 'tundra', 'volcanic', 'caves', 'savanah', 'marshland'].forEach((id) => {
+    const region = WORLD_MAP_REGION_LAYOUT[id];
+    const rcx = cx + region.fx * islandRx;
+    const rcy = cy + region.fy * islandRy;
+    const blobRx = region.rx * islandRx * 1.5;
+    const blobRy = region.ry * islandRy * 1.5;
+    const blobR = Math.min(blobRx, blobRy);
+
+    ctx.save();
+    drawSmoothBlobPath(ctx, buildRingPoints(rcx, rcy, blobRx, blobRy, LAND_BLOB_FACTORS));
+    ctx.clip();
+    ctx.fillStyle = region.color;
+    ctx.fillRect(x, y, width, height);
+    applyBlobShading(ctx, rcx, rcy, blobR);
+    drawGrain(ctx, WORLD_MAP_GRAIN_SPECKS, x, y, region.color, 3);
+    drawWorldMapRegionDecor(ctx, id, rcx, rcy, blobR, time);
+    ctx.restore();
+  });
+
+  ctx.restore(); // end island-shape clip
+
+  ctx.strokeStyle = '#2c4a24';
+  ctx.lineWidth = 2;
+  drawSmoothBlobPath(ctx, islandPoints);
+  ctx.stroke();
+
+  // Whirlpool/Deep Sea: a tinted water patch + icon sitting right in the
+  // open-ocean bay the coastline above already carved out for each one —
+  // see WORLD_MAP_REGION_LAYOUT's own comment for why these two carry no
+  // land blob of their own.
+  ['whirlpool', 'deepSea'].forEach((id) => {
+    const region = WORLD_MAP_REGION_LAYOUT[id];
+    const wx = cx + region.fx * islandRx * 1.2;
+    const wy = cy + region.fy * islandRy * 1.2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(wx, wy, 36, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = region.color;
+    ctx.globalAlpha = 0.6;
+    ctx.fillRect(x, y, width, height);
+    ctx.restore();
+    drawWorldMapRegionDecor(ctx, id, wx, wy, 32, time);
+  });
+
+  ctx.restore(); // end outer box clip
+}
+
 // The map editor (and the procedural per-custom-map decor generator it
 // needed, since a custom path's shape was unknown ahead of time unlike the
 // two built-ins' hand-placed decor above) was removed per direct request —

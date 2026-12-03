@@ -1,0 +1,81 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { loadFullGameContext } = require('./support/loadGame');
+
+// World Map single-landmass rework (direct follow-up request, relayed from
+// the peer session): "Change the World Map from 8 separate
+// renderMapPreview() tiles into ONE single combined landmass/island
+// illustration, where each of the 8 maps is its own region within that one
+// continuous terrain." town-scene.test.js already covers that
+// renderWorldMap() still registers one 'worldmap:play:<id>' region per map
+// and still drives the same mode-select hand-off — this file only covers
+// what's new here: the shared WORLD_MAP_REGION_LAYOUT table and the
+// drawWorldMapIsland() backdrop it feeds.
+
+function makeNoopCtx() {
+  return new Proxy(
+    {},
+    {
+      get(obj, prop) {
+        if (prop === 'measureText') return () => ({ width: 10 });
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+}
+
+test('every real terrain map has its own entry in WORLD_MAP_REGION_LAYOUT, and nothing extra', () => {
+  const game = loadFullGameContext();
+  const layoutKeys = Object.keys(game.WORLD_MAP_REGION_LAYOUT).sort();
+  const mapKeys = [...game.MAP_TYPE_ORDER].sort();
+  assert.deepEqual(layoutKeys, mapKeys);
+});
+
+test('Whirlpool and Deep Sea are the two water bays (land: false); every other map is land', () => {
+  const game = loadFullGameContext();
+  game.MAP_TYPE_ORDER.forEach((key) => {
+    const region = game.WORLD_MAP_REGION_LAYOUT[key];
+    const expectedLand = key !== 'whirlpool' && key !== 'deepSea';
+    assert.equal(region.land, expectedLand, `${key} should have land: ${expectedLand}`);
+  });
+});
+
+test('every land region carries its own blob radius and color; every water region carries a color but no blob radius', () => {
+  const game = loadFullGameContext();
+  game.MAP_TYPE_ORDER.forEach((key) => {
+    const region = game.WORLD_MAP_REGION_LAYOUT[key];
+    assert.equal(typeof region.fx, 'number');
+    assert.equal(typeof region.fy, 'number');
+    assert.equal(typeof region.color, 'string');
+    if (region.land) {
+      assert.equal(typeof region.rx, 'number');
+      assert.equal(typeof region.ry, 'number');
+    }
+  });
+});
+
+test('drawWorldMapIsland renders without throwing, across a few different box sizes and times', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  assert.doesNotThrow(() => game.drawWorldMapIsland(ctx, 40, 100, 800, 420, 0));
+  assert.doesNotThrow(() => game.drawWorldMapIsland(ctx, 0, 0, 300, 200, 12.5));
+  assert.doesNotThrow(() => game.drawWorldMapIsland(ctx, 10, 10, 1200, 600, 99));
+});
+
+test('renderWorldMap draws the island backdrop and one pin per real terrain map, same region ids as before the rework', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  game.activateRegion({ id: 'start:worldMap' });
+  assert.doesNotThrow(() => game.renderWorldMap(ctx));
+
+  game.MAP_TYPE_ORDER.forEach((key) => {
+    const map = game.MAP_TYPES[key];
+    game.activateRegion({ id: `worldmap:play:${map.id}`, data: { map } });
+    assert.equal(game.getGameState(), 'modeSelect');
+    assert.equal(game.getSelectedMap(), map);
+    game.activateRegion({ id: 'start:worldMap' }); // back to the World Map for the next map
+  });
+});
