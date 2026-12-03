@@ -571,3 +571,31 @@ test('renderBarksShop and the main menu both draw without throwing, with and wit
   game.activateRegion({ id: 'start:barksShop' });
   assert.doesNotThrow(() => game.renderBarksShop(ctx));
 });
+
+// Barks Shop restyle (wooden stall frame + item-card grid, direct follow-up
+// request): visual only — same BARKS_SHOP_ITEMS data and region ids as
+// before (covered by the activateRegion/purchase tests above), so this just
+// covers the new per-item icon lookup and its fallback.
+test('every real Barks Shop item has its own themed icon, and an unknown key still draws something instead of throwing', () => {
+  const game = loadFullGameContext();
+  const ctx = new Proxy(
+    {},
+    {
+      get(obj, prop) {
+        if (prop in obj) return obj[prop];
+        return (..._args) => true;
+      },
+      set(obj, prop, value) {
+        obj[prop] = value;
+        return true;
+      },
+    }
+  );
+
+  game.BARKS_SHOP_ITEMS.forEach((item) => {
+    assert.equal(typeof game.BARKS_SHOP_ICONS[item.key], 'function', `${item.key} should have its own icon`);
+  });
+  assert.doesNotThrow(() => game.drawBarksShopItemIcon(ctx, 'pesticide', 0, 0, 48));
+  assert.doesNotThrow(() => game.drawBarksShopItemIcon(ctx, 'fertilizer', 0, 0, 48));
+  assert.doesNotThrow(() => game.drawBarksShopItemIcon(ctx, 'not-a-real-item', 0, 0, 48));
+});

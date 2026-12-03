@@ -560,7 +560,7 @@ const BARKS_SHOP_ITEMS = [
     key: 'pesticide',
     name: 'Pesticide',
     cost: 50,
-    description: 'Activatable in any run: deals 5 damage to every enemy on the board, then a 10-second cooldown.',
+    description: 'Activatable in any run: deals 5 damage to every enemy on the board, then a 10-round cooldown.',
   },
   {
     key: 'fertilizer',
@@ -3465,7 +3465,11 @@ function renderTownBackdrop(ctx) {
   drawTownHill(ctx, logicalWidth * 0.82, groundY + 6, logicalWidth * 0.5, 80, '#44263c');
   drawTownHill(ctx, logicalWidth * 0.5, groundY + 10, logicalWidth * 0.6, 56, '#512c38');
 
-  ctx.fillStyle = '#4a3b24';
+  // Grass follow-up (direct request): the sunset lighting pass had tinted
+  // this all the way to brown dirt, losing the lawn read entirely — green,
+  // just pulled slightly warm/olive so it still sits comfortably under a
+  // sunset sky rather than clashing with it.
+  ctx.fillStyle = '#42582c';
   ctx.fillRect(0, groundY, logicalWidth, logicalHeight - groundY);
 
   // Packed-dirt path fanning out from a shared hub toward each prop.
@@ -4475,50 +4479,225 @@ function renderStageComplete(ctx) {
 // BARKS_SHOP_ITEMS entry as its own row — bought/unaffordable states use
 // uiDrawButton's existing 'disabled' palette rather than inventing a new
 // one, same as every other gated button elsewhere in the panel.
+// Barks Shop restyle (direct follow-up request, with a reference image: a
+// wooden market-stall frame with a carved "SHOP" banner up top, items laid
+// out as a grid of cards below — each card its own icon, price, and a
+// BUY/OWNED button underneath). Purely visual: BARKS_SHOP_ITEMS itself, and
+// every 'barksshop:buy:<key>'/'barksshop:menu' region id + its
+// activateRegion()/getTooltipLines() handlers, are all unchanged — nothing
+// about how the shop WORKS changed, only how it's drawn.
+
+// One themed icon per item, keyed by item.key — same "lookup table with a
+// graceful fallback" shape as TOWER_LEG_COUNT/getTowerHomePotColor, so a
+// future Barks Shop item that doesn't get a bespoke icon yet still draws
+// something (a plain dot) instead of throwing. (x, y) is the icon's own
+// vertical CENTER, not its top — keeps each icon's draw code independent of
+// where its card happens to place it.
+function drawPesticideIcon(ctx, x, y, size) {
+  const bodyW = size * 0.46;
+  const bodyH = size * 0.5;
+  const bodyTop = y - size * 0.02;
+
+  ctx.fillStyle = '#6b8c3a';
+  uiRoundRect(ctx, x - bodyW / 2, bodyTop, bodyW, bodyH, 6);
+  ctx.fill();
+  applyBlobShading(ctx, x, bodyTop + bodyH / 2, bodyW * 0.5);
+
+  // toxin label stripe
+  ctx.fillStyle = '#d7e8a6';
+  ctx.fillRect(x - bodyW / 2 + 3, bodyTop + bodyH * 0.32, bodyW - 6, bodyH * 0.22);
+
+  // nozzle + trigger
+  ctx.fillStyle = '#4a4a4a';
+  ctx.fillRect(x - size * 0.05, bodyTop - size * 0.22, size * 0.1, size * 0.24);
+  ctx.beginPath();
+  ctx.moveTo(x, bodyTop - size * 0.22);
+  ctx.lineTo(x + size * 0.2, bodyTop - size * 0.3);
+  ctx.lineTo(x + size * 0.2, bodyTop - size * 0.18);
+  ctx.closePath();
+  ctx.fill();
+
+  // spray droplets
+  ctx.fillStyle = 'rgba(139, 195, 74, 0.85)';
+  [[0.3, -0.36], [0.4, -0.24], [0.48, -0.4]].forEach(([dx, dy]) => {
+    ctx.beginPath();
+    ctx.arc(x + size * dx, bodyTop + size * dy, size * 0.035, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+function drawFertilizerIcon(ctx, x, y, size) {
+  const jarW = size * 0.46;
+  const jarH = size * 0.42;
+  const jarTop = y - size * 0.02;
+
+  ctx.fillStyle = '#8a5a2b';
+  uiRoundRect(ctx, x - jarW / 2, jarTop, jarW, jarH, 9);
+  ctx.fill();
+  applyBlobShading(ctx, x, jarTop + jarH / 2, jarW * 0.5);
+
+  // growth potion fill line
+  ctx.fillStyle = 'rgba(139, 195, 74, 0.55)';
+  ctx.fillRect(x - jarW / 2 + 3, jarTop + jarH * 0.28, jarW - 6, jarH * 0.62);
+
+  // cork
+  ctx.fillStyle = '#c9a06a';
+  ctx.fillRect(x - size * 0.08, jarTop - size * 0.12, size * 0.16, size * 0.14);
+
+  // sprout
+  ctx.strokeStyle = '#4a7a2e';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x, jarTop - size * 0.12);
+  ctx.lineTo(x, jarTop - size * 0.32);
+  ctx.stroke();
+  ctx.fillStyle = '#6bbf3f';
+  [[-1, -0.26], [1, -0.3]].forEach(([side, dy]) => {
+    ctx.beginPath();
+    ctx.ellipse(x + side * size * 0.06, jarTop + size * dy, size * 0.08, size * 0.045, side * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+const BARKS_SHOP_ICONS = {
+  pesticide: drawPesticideIcon,
+  fertilizer: drawFertilizerIcon,
+};
+
+function drawBarksShopItemIcon(ctx, key, x, y, size) {
+  const draw = BARKS_SHOP_ICONS[key];
+  if (draw) {
+    draw(ctx, x, y, size);
+    return;
+  }
+  ctx.fillStyle = '#6b6b6b';
+  ctx.beginPath();
+  ctx.arc(x, y, size * 0.2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// Carved wood lettering: a darker "incised" copy of the text offset down-
+// right behind a lighter raised copy — the same cheap layered-fill trick
+// uiButtonBevel/the Town sunset halo already use in place of a real
+// gradient/shadow — reads as routed into the sign at this scale without
+// needing shadowBlur or a gradient fill.
+function drawCarvedWoodText(ctx, text, x, y, font, color) {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = font;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fillText(text, x + 1.5, y + 2);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
 function renderBarksShop(ctx) {
   uiBeginFrame();
-  drawMenuTitle(ctx, 'Barks Shop', `You have ${barks} Barks.`);
+  ctx.fillStyle = '#10131a';
+  ctx.fillRect(0, 0, logicalWidth, logicalHeight);
 
-  const rowWidth = Math.min(460, logicalWidth - 40);
-  const rowHeight = 86;
-  const gap = 16;
-  const startY = 130;
-  const x = logicalWidth / 2 - rowWidth / 2;
-  const buttonWidth = 110;
-  const buttonHeight = 32;
+  const panelWidth = Math.min(620, logicalWidth - 40);
+  const panelX = logicalWidth / 2 - panelWidth / 2;
+  const panelY = 36;
 
+  const columns = Math.max(1, Math.min(3, BARKS_SHOP_ITEMS.length));
+  const cardGap = 18;
+  const cardWidth = (panelWidth - 48 - cardGap * (columns - 1)) / columns;
+  const cardHeight = 200;
+  const rows = Math.ceil(BARKS_SHOP_ITEMS.length / columns);
+  const bannerHeight = 76;
+  const gridTop = panelY + bannerHeight + 20;
+  const panelHeight = bannerHeight + 20 + rows * cardHeight + (rows - 1) * cardGap + 36;
+
+  // Wooden stall frame.
+  uiRoundRect(ctx, panelX, panelY, panelWidth, panelHeight, 14);
+  ctx.fillStyle = '#6b4a2b';
+  ctx.fill();
+  drawUIPanelGrain(ctx, panelX, panelY, panelWidth, panelHeight, '#6b4a2b');
+  uiButtonBevel(ctx, panelX, panelY, panelWidth, panelHeight, 14);
+  ctx.strokeStyle = '#3f2c18';
+  ctx.lineWidth = 3;
+  uiRoundRect(ctx, panelX, panelY, panelWidth, panelHeight, 14);
+  ctx.stroke();
+
+  // Carved "SHOP" banner, hung from two nails at its top corners.
+  const bannerW = panelWidth * 0.55;
+  const bannerX = logicalWidth / 2 - bannerW / 2;
+  const bannerY = panelY + 14;
+  const bannerBoardH = bannerHeight - 20;
+  uiRoundRect(ctx, bannerX, bannerY, bannerW, bannerBoardH, 6);
+  ctx.fillStyle = '#4a3420';
+  ctx.fill();
+  applyBlobShading(ctx, bannerX + bannerW / 2, bannerY + bannerBoardH / 2, bannerW * 0.45);
+  ctx.strokeStyle = '#2c1f10';
+  ctx.lineWidth = 2;
+  uiRoundRect(ctx, bannerX, bannerY, bannerW, bannerBoardH, 6);
+  ctx.stroke();
+  [bannerX + 10, bannerX + bannerW - 10].forEach((nx) => {
+    ctx.fillStyle = '#8a8a8a';
+    ctx.beginPath();
+    ctx.arc(nx, bannerY + 8, 3, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  drawCarvedWoodText(ctx, 'SHOP', logicalWidth / 2, bannerY + bannerBoardH / 2, 'bold 22px sans-serif', '#e8d9b0');
+
+  ctx.fillStyle = '#f0e6c8';
+  ctx.font = '13px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText(`You have ${barks} Barks.`, logicalWidth / 2, bannerY + bannerBoardH + 8);
+
+  // Item cards, in a grid.
   BARKS_SHOP_ITEMS.forEach((item, i) => {
-    const y = startY + i * (rowHeight + gap);
+    const col = i % columns;
+    const row = Math.floor(i / columns);
+    const cardX = panelX + 24 + col * (cardWidth + cardGap);
+    const cardY = gridTop + row * (cardHeight + cardGap);
     const owned = isBarksItemUnlocked(item.key);
     const affordable = barks >= item.cost;
 
-    uiRoundRect(ctx, x, y, rowWidth, rowHeight, 8);
+    uiRoundRect(ctx, cardX, cardY, cardWidth, cardHeight, 8);
     ctx.fillStyle = '#1a1e26';
     ctx.fill();
-    uiButtonBevel(ctx, x, y, rowWidth, rowHeight, 8);
-    ctx.strokeStyle = '#3a4050';
-    ctx.lineWidth = 1;
+    uiButtonBevel(ctx, cardX, cardY, cardWidth, cardHeight, 8);
+    ctx.strokeStyle = owned ? '#6ba33f' : '#3a4050';
+    ctx.lineWidth = owned ? 2 : 1;
+    uiRoundRect(ctx, cardX, cardY, cardWidth, cardHeight, 8);
     ctx.stroke();
 
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
+    // A small inset "item slot" window for the icon, same visual language
+    // as a real shop UI's item-icon frame.
+    const iconBoxY = cardY + 10;
+    const iconBoxH = 64;
+    ctx.save();
+    uiRoundRect(ctx, cardX + 10, iconBoxY, cardWidth - 20, iconBoxH, 6);
+    ctx.clip();
+    ctx.fillStyle = '#242a34';
+    ctx.fillRect(cardX + 10, iconBoxY, cardWidth - 20, iconBoxH);
+    drawBarksShopItemIcon(ctx, item.key, cardX + cardWidth / 2, iconBoxY + iconBoxH / 2, 48);
+    ctx.restore();
+
     ctx.fillStyle = '#f0f0f0';
-    ctx.font = 'bold 15px sans-serif';
-    ctx.fillText(item.name, x + 16, y + 12);
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(item.name, cardX + cardWidth / 2, iconBoxY + iconBoxH + 10);
 
-    ctx.font = '12px sans-serif';
-    const lines = uiWrapText(ctx, item.description, rowWidth - buttonWidth - 48);
-    uiDrawTextLines(ctx, lines, x + 16, y + 34, 15, '#aaa', '12px sans-serif');
+    ctx.font = '11px sans-serif';
+    const lines = uiWrapText(ctx, item.description, cardWidth - 20);
+    uiDrawTextLines(ctx, lines.slice(0, 3), cardX + 10, iconBoxY + iconBoxH + 28, 13, '#9aa0ac', '11px sans-serif');
 
-    const buttonX = x + rowWidth - buttonWidth - 16;
-    const buttonY = y + rowHeight / 2 - buttonHeight / 2;
+    const buttonWidth = cardWidth - 24;
+    const buttonHeight = 32;
+    const buttonX = cardX + 12;
+    const buttonY = cardY + cardHeight - buttonHeight - 12;
     const regionId = `barksshop:buy:${item.key}`;
     uiDrawButton(ctx, {
       x: buttonX,
       y: buttonY,
       w: buttonWidth,
       h: buttonHeight,
-      label: owned ? 'Owned' : `$${item.cost}`,
+      label: owned ? 'Owned' : `Buy — $${item.cost}`,
       state: owned || !affordable ? 'disabled' : 'accent',
       hovered: Boolean(hoverRegion) && hoverRegion.id === regionId,
     });
@@ -4526,7 +4705,7 @@ function renderBarksShop(ctx) {
   });
 
   const backWidth = Math.min(300, logicalWidth - 40);
-  const backY = startY + BARKS_SHOP_ITEMS.length * (rowHeight + gap) + 10;
+  const backY = panelY + panelHeight + 20;
   const backX = logicalWidth / 2 - backWidth / 2;
   uiDrawButton(ctx, {
     x: backX,

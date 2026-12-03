@@ -449,6 +449,14 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       getBarksAwardedThisRun: () => barksAwardedThisRun,
       getBarksAwardBanner: () => barksAwardBanner,
       BARKS_SHOP_ITEMS, isBarksItemUnlocked, purchaseBarksItem,
+      // Barks Shop restyle (wooden stall frame + item-card grid, direct
+      // follow-up request): renderBarksShop itself was missing from this
+      // export list before (a pre-existing gap — barks.test.js already
+      // called game.renderBarksShop()), fixed here. The new per-item icon
+      // functions/lookup are exported the same "renderX never throws"
+      // convention as every other draw-function export in this file.
+      renderBarksShop, BARKS_SHOP_ICONS, drawBarksShopItemIcon,
+      drawPesticideIcon, drawFertilizerIcon, drawCarvedWoodText,
       // Pesticide (Barks Shop item 1, piece 2 of the Barks feature): lets a
       // test drive the actual activation/cooldown logic directly and read
       // its own per-run cooldown state, same convention as every other
