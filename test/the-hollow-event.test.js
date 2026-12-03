@@ -199,13 +199,17 @@ test('stagecomplete:menu returns to the main menu, same as gameover:menu', () =>
 // now shows a dedicated gothic-horror title/splash screen for The Hollow
 // Event (gameState === 'hollowSplash', see renderHollowSplash() in
 // game.js) before the actual round-1 run starts, instead of dropping
-// straight into it — reached via 'start:adventure', with its own
-// 'hollowsplash:play' (starts the run) and 'hollowsplash:menu' (back to
-// the main menu) regions.
+// straight into it — reached via 'start:adventure' -> the event-select
+// screen (see test/the-blizzard-event.test.js for that screen's own
+// coverage, since it's now shared by both events) -> 'eventselect:hollow',
+// with its own 'hollowsplash:play' (starts the run) and 'hollowsplash:menu'
+// (back to the event-select screen, not all the way to the main menu) regions.
 
-test("'start:adventure' now opens the splash screen first, instead of starting the run directly", () => {
+test("'start:adventure' -> 'eventselect:hollow' opens the splash screen, instead of starting the run directly", () => {
   const game = loadFullGameContext();
   game.activateRegion({ id: 'start:adventure', data: {} });
+  assert.equal(game.getGameState(), 'eventSelect');
+  game.activateRegion({ id: 'eventselect:hollow', data: {} });
 
   assert.equal(game.getGameState(), 'hollowSplash');
   // The run itself hasn't started yet — startGame() was never called.
@@ -217,12 +221,14 @@ test("'start:adventure' now opens the splash screen first, instead of starting t
 test("entering the splash screen resets its own cosmetic clock back to 0", () => {
   const game = loadFullGameContext();
   game.activateRegion({ id: 'start:adventure', data: {} });
+  game.activateRegion({ id: 'eventselect:hollow', data: {} });
   assert.equal(game.getHollowSplashTime(), 0);
 });
 
 test("the splash screen's own Play button ('hollowsplash:play') is what actually starts the run", () => {
   const game = loadFullGameContext();
   game.activateRegion({ id: 'start:adventure', data: {} });
+  game.activateRegion({ id: 'eventselect:hollow', data: {} });
   game.activateRegion({ id: 'hollowsplash:play', data: {} });
 
   assert.equal(game.getGameState(), 'playing');
@@ -231,18 +237,20 @@ test("the splash screen's own Play button ('hollowsplash:play') is what actually
   assert.equal(game.getRound(), 1);
 });
 
-test("the splash screen's own back button ('hollowsplash:menu') returns to the main menu without starting anything", () => {
+test("the splash screen's own back button ('hollowsplash:menu') returns to the event-select screen, not the main menu, without starting anything", () => {
   const game = loadFullGameContext();
   game.activateRegion({ id: 'start:adventure', data: {} });
+  game.activateRegion({ id: 'eventselect:hollow', data: {} });
   game.activateRegion({ id: 'hollowsplash:menu', data: {} });
 
-  assert.equal(game.getGameState(), 'menu');
+  assert.equal(game.getGameState(), 'eventSelect');
   assert.equal(game.getCurrentMode(), null);
 });
 
 test('renderHollowSplash never throws, at any point along its own cosmetic clock', () => {
   const game = loadFullGameContext();
   game.activateRegion({ id: 'start:adventure', data: {} });
+  game.activateRegion({ id: 'eventselect:hollow', data: {} });
   const ctx = new Proxy({}, { get: () => () => {} });
   assert.doesNotThrow(() => game.renderHollowSplash(ctx));
 });

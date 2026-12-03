@@ -864,6 +864,82 @@ const HOLLOW_ROSTER = {
   orderTier3: [],
 };
 
+// --- The Blizzard Event (direct follow-up request, relayed from the peer
+// session): a SECOND Adventure-style event stage, "a frozen ancient dig
+// site" — parallel to The Hollow Event, which needs no changes at all for
+// this (its own roster/map/splash/tests are untouched). Same overall
+// shape HOLLOW_ROSTER above uses (a single continuous climb to round 50,
+// GAME_MODES.blizzard's own adventureRoundCap, game.js), but only ONE
+// designed boss tier, not two — the request's own 7-creature list (in
+// this order: wooly mice, scimitar cat, giant beaver, yukon horse, giant
+// short-faced bear, arctic rhino, woolly mammoth) marks exactly one of
+// them ("none of these was explicitly marked 'boss'... judgment call:
+// treat woolly mammoth (apex size, last in the list) as the boss") — so
+// rather than inventing an 8th creature nowhere in the request to fill a
+// round-25 mid-boss slot, this follows the same "fewer tiers than
+// designed is already a supported, graceful shape" precedent Deep Sea's
+// own Marine Iguana/bossTypes[2] reuse established (see that roster's own
+// comment, and getBossForRound()'s own highest-designed-tier fallback):
+// round 25 reuses Woolly Mammoth too, at its own much-lower round-25
+// health scaling (~4.42x vs round 50's ~12.97x, getRoundScaling() above)
+// rather than a separate, weaker mid-boss. Flagged back to the peer per
+// the request's own "flag back if you'd rather split it differently."
+//
+// Health/speed/bounty calibrated against HOLLOW_ROSTER's own baseline
+// (tier1 ~13-24hp, tier2 ~100-150hp), not Tundra's — this stage uses the
+// SAME multiplier-free "Easy" tier Hollow does (MAP_DIFFICULTY_MULTIPLIER
+// below), for the same reason Hollow's own comment gives (a single bite-
+// sized event stage shouldn't stack a second systemic difficulty
+// multiplier on top of its own round-50 climax), so Tundra's Hard-tier
+// numbers aren't the right baseline to copy. Woolly Mammoth's own health
+// (500) sits between Mournful Sphinx's 230 (Hollow's own round-25 mid-
+// boss) and Hollow Crow's PRE-20x-buff baseline of 800 (see HOLLOW_ROSTER's
+// own comment) — deliberately NOT applying anything like Hollow Crow's
+// own later 20x health buff, since that was a specific follow-up request
+// about that one boss, not a general "final bosses get buffed" rule; a
+// boss reused at round 25 too needs to still be beatable there. Bounty
+// follows the same ~HP/2.2 convention every other boss above uses; every
+// regular entry's bounty follows the same ~HP/2.3-2.5 convention too.
+const BLIZZARD_ROSTER = {
+  enemyTypes: {
+    // Real Ice Age lemmings/voles were the dominant tundra small mammal —
+    // drawn as a generic "wooly mouse." The roster's own weakest/fastest
+    // entry, per the request's given order.
+    woolyMice: { name: 'Wooly Mice', speedMultiplier: 0.95, health: 13, color: '#9a8a74', radius: 5, bounty: 6 },
+    // Real scimitar cats (Homotherium) were lean, tawny, saber-toothed
+    // pack hunters — see drawScimitarCat's own comment for the saber-tooth
+    // field mark.
+    scimitarCat: { name: 'Scimitar Cat', speedMultiplier: 0.75, health: 18, color: '#b89060', radius: 7, bounty: 8 },
+    // Real giant beavers (Castoroides) were bear-sized rodents — the
+    // roster's own strongest tier1 entry, per the request's given order.
+    giantBeaver: { name: 'Giant Beaver', speedMultiplier: 0.5, health: 24, color: '#5c3a22', radius: 8, bounty: 10 },
+    // Real Yukon wild horses (Equus lambei) — the roster's first
+    // genuinely tall animal, and its own weakest tier2 entry.
+    yukonHorse: { name: 'Yukon Horse', speedMultiplier: 0.85, health: 100, color: '#8a6a42', radius: 10, bounty: 42 },
+    // Real short-faced bears (Arctodus) were the largest Ice Age predator
+    // on this list — see drawGiantShortFacedBear's own comment for its
+    // real "short snout" field mark.
+    giantShortFacedBear: { name: 'Giant Short-Faced Bear', speedMultiplier: 0.55, health: 125, color: '#3a2a1e', radius: 12, bounty: 52 },
+    // Real woolly rhinoceroses (Coelodonta) — the roster's own strongest
+    // tier2/bulkiest regular entry before the mammoth itself, per the
+    // request's given order.
+    arcticRhino: { name: 'Arctic Rhino', speedMultiplier: 0.45, health: 150, color: '#6b6258', radius: 13, bounty: 62 },
+  },
+  bossTypes: {
+    // The stage's own sole designed boss tier — see this roster's own top
+    // comment for why there's no bossTypes[1] here, and why that's fine.
+    // Deliberately slow/lumbering (0.3, below every regular entry above)
+    // to read as a real "inevitable" final confrontation, same spirit as
+    // Hollow Crow's own cut movement speed.
+    2: { name: 'Woolly Mammoth', speedMultiplier: 0.3, health: 500, color: '#4a3424', radius: 23, bounty: 230 },
+  },
+  order: ['woolyMice', 'scimitarCat', 'giantBeaver'],
+  orderTier2: ['yukonHorse', 'giantShortFacedBear', 'arcticRhino'],
+  // Deliberately empty, same Volcanic-original/Hollow precedent (this
+  // roster's own top comment) — the stage ends at round 50.
+  orderTier3: [],
+};
+
 // Keyed by TERRAIN id (map.js's TERRAIN_THEMES keys — 'forest'/'marsh'/
 // 'desert'), not the map's own id ('deepForest'/'marshland'/'savanah') —
 // getActiveRoster() below looks this up via getActiveMap().terrain.
@@ -877,6 +953,7 @@ const MAP_ROSTERS = {
   caves: CAVES_ROSTER,
   deepSea: DEEP_SEA_ROSTER,
   hollow: HOLLOW_ROSTER,
+  blizzard: BLIZZARD_ROSTER,
 };
 
 // Falls back to the Forest roster if the active map's terrain isn't a
@@ -1269,6 +1346,12 @@ const MAP_DIFFICULTY_MULTIPLIER = {
   // multiplier on top would risk making the whole run feel punishing
   // rather than a fun, approachable event.
   hollow: 1, // Easy
+  // The Blizzard Event ("Adventures," second event stage): same Easy
+  // baseline as Hollow Event, for the exact same reason — see that
+  // entry's own comment. Both event stages' own real brutality lives in
+  // their roster's own numbers (BLIZZARD_ROSTER above), not a second
+  // systemic multiplier stacked on top of the round-50 climax.
+  blizzard: 1, // Easy
 };
 
 function getRoundScaling(round) {
@@ -1498,6 +1581,15 @@ const ENEMY_FACING_OFFSET = {
   orbWeaver: Math.PI,
   easternRedBat: Math.PI,
   redEasternScreechOwl: Math.PI,
+  // The Blizzard Event (direct follow-up request, relayed from the peer
+  // session): every quadruped mammal below faces -x too (head/tusks/horn
+  // toward -x), same convention as everything above.
+  woolyMice: Math.PI,
+  scimitarCat: Math.PI,
+  giantBeaver: Math.PI,
+  yukonHorse: Math.PI,
+  giantShortFacedBear: Math.PI,
+  arcticRhino: Math.PI,
 };
 // Keyed by enemyKey (e.g. 'forest-boss-tier-1'), same as
 // ENEMY_FACING_OFFSET, since different boss tiers can have different
@@ -1527,6 +1619,12 @@ const BOSS_FACING_OFFSET = {
   // -x-forward convention as every other type above.
   'hollow-boss-tier-1': Math.PI, // Mournful Sphinx — same moth-body convention as Buff-tip Moth
   'hollow-boss-tier-2': Math.PI, // The Hollow Crow — same bird-body convention as the regular Red Eastern Screech Owl
+  // The Blizzard Event: Woolly Mammoth — same quadruped-mammal convention
+  // (trunk/tusks forward, -x) as every regular entry above. Only tier 2 is
+  // designed (see BLIZZARD_ROSTER's own comment) — round 25 reuses this
+  // same tier via getBossForRound()'s own highest-designed-tier fallback,
+  // so there's no 'blizzard-boss-tier-1' entry to add here.
+  'blizzard-boss-tier-2': Math.PI,
   // Whalefish redraw (direct follow-up, relayed from the peer session):
   // the only entry this game's whole Deep Sea roster has in either
   // facing-offset table — see drawWhalefish's own comment for why (every
@@ -5441,6 +5539,283 @@ function drawHollowCrow(ctx, e) {
   ctx.fill();
 }
 
+// --- The Blizzard Event (direct follow-up request, relayed from the peer
+// session): a SECOND Adventure-style stage, parallel to The Hollow Event
+// (left completely unchanged) — "a frozen ancient dig site," an Ice Age
+// megafauna roster rather than insects/birds/fish. These 7 are the first
+// real quadruped MAMMALS this game draws, so drawQuadrupedLegs/
+// drawQuadrupedEars below are new shared primitives (the same "one shared
+// body shape, per-species accents layered on top" convention
+// drawCaveBirdBody/drawInsectWings above already established for their
+// own families) reused by every draw function below. Every head/tusk/horn
+// faces -x, same one-sided convention as every other enemy in the game —
+// see ENEMY_FACING_OFFSET/BOSS_FACING_OFFSET's own new entries below.
+
+// 4 simple leg capsules beneath the torso, shaded darker than the body so
+// they read as legs in shadow rather than body-colored sticks poking out.
+function drawQuadrupedLegs(ctx, e, legWidth = 0.16) {
+  ctx.fillStyle = shadeColor(e.color, -25);
+  [-0.55, -0.2, 0.2, 0.55].forEach((dx) => {
+    ctx.beginPath();
+    ctx.ellipse(e.x + dx * e.radius, e.y + e.radius * 0.55, e.radius * legWidth, e.radius * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+// `style`: 'round' (mice/beaver/bear/mammoth) or 'pointed' (scimitarCat).
+function drawQuadrupedEars(ctx, e, style = 'round') {
+  ctx.fillStyle = shadeColor(e.color, -10);
+  [-1, 1].forEach((side) => {
+    const ex = e.x - e.radius * 0.78;
+    const ey = e.y - e.radius * (0.42 + side * 0.08);
+    ctx.beginPath();
+    if (style === 'round') {
+      ctx.arc(ex, ey, e.radius * 0.16, 0, Math.PI * 2);
+    } else {
+      ctx.moveTo(ex, ey + e.radius * 0.12);
+      ctx.lineTo(ex - e.radius * 0.02, ey - e.radius * 0.2);
+      ctx.lineTo(ex + e.radius * 0.14, ey + e.radius * 0.02);
+      ctx.closePath();
+    }
+    ctx.fill();
+  });
+}
+
+// 1 of 7 (tier1, weakest) — real wooly/collared lemmings and voles were
+// THE dominant Ice Age tundra small mammal; drawn here as a simple generic
+// "wooly mouse," the roster's own smallest/fastest entry per the request's
+// given order. Tiny round body, a thin bare tail (real mice don't have
+// furred tails), round ears.
+function drawWoolyMice(ctx, e) {
+  drawQuadrupedLegs(ctx, e, 0.14);
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.ellipse(e.x, e.y, e.radius * 0.95, e.radius * 0.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = shadeColor(e.color, -15);
+  ctx.lineWidth = Math.max(1, e.radius * 0.08);
+  ctx.beginPath();
+  ctx.moveTo(e.x + e.radius * 0.8, e.y);
+  ctx.quadraticCurveTo(e.x + e.radius * 1.3, e.y - e.radius * 0.2, e.x + e.radius * 1.5, e.y + e.radius * 0.1);
+  ctx.stroke();
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.arc(e.x - e.radius * 0.75, e.y, e.radius * 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  drawQuadrupedEars(ctx, e, 'round');
+  ctx.fillStyle = shadeColor(e.color, -30);
+  ctx.beginPath();
+  ctx.arc(e.x - e.radius * 1.2, e.y, e.radius * 0.1, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// 2 of 7 (tier1) — real scimitar cats (Homotherium) were lean, tawny,
+// saber-toothed pack hunters with sloped hindquarters (simplified here to
+// a lean body) and short, bobbed tails. The saber teeth are the real
+// distinguishing field mark, drawn as a pair of pale wedges past the jaw.
+function drawScimitarCat(ctx, e) {
+  drawQuadrupedLegs(ctx, e, 0.14);
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.ellipse(e.x, e.y, e.radius, e.radius * 0.55, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = e.color;
+  ctx.lineWidth = Math.max(2, e.radius * 0.14);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(e.x + e.radius * 0.85, e.y);
+  ctx.quadraticCurveTo(e.x + e.radius * 1.3, e.y - e.radius * 0.3, e.x + e.radius * 1.2, e.y - e.radius * 0.6);
+  ctx.stroke();
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.arc(e.x - e.radius * 0.85, e.y, e.radius * 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  drawQuadrupedEars(ctx, e, 'pointed');
+  ctx.fillStyle = '#f4ead6';
+  [0.05, 0.2].forEach((dy) => {
+    ctx.beginPath();
+    ctx.moveTo(e.x - e.radius * 1.15, e.y + e.radius * dy);
+    ctx.lineTo(e.x - e.radius * 1.05, e.y + e.radius * (dy + 0.35));
+    ctx.lineTo(e.x - e.radius * 0.98, e.y + e.radius * dy);
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
+// 3 of 7 (tier1, strongest) — real giant beavers (Castoroides) were bear-
+// sized rodents with a stocky body and (unlike a modern beaver) a NARROWER
+// tail, more of a thick stubby rudder than the iconic wide flat paddle —
+// drawn here as a scaled-down paddle shape, plus the one trait real
+// beavers of any size always get: oversized front incisors.
+function drawGiantBeaver(ctx, e) {
+  drawQuadrupedLegs(ctx, e, 0.18);
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.ellipse(e.x, e.y, e.radius * 1.05, e.radius * 0.65, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = shadeColor(e.color, -20);
+  ctx.beginPath();
+  ctx.ellipse(e.x + e.radius * 1.15, e.y + e.radius * 0.1, e.radius * 0.45, e.radius * 0.3, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.arc(e.x - e.radius * 0.85, e.y, e.radius * 0.55, 0, Math.PI * 2);
+  ctx.fill();
+  drawQuadrupedEars(ctx, e, 'round');
+  ctx.fillStyle = '#f0e0a0';
+  ctx.fillRect(e.x - e.radius * 1.25, e.y + e.radius * 0.05, e.radius * 0.18, e.radius * 0.22);
+}
+
+// 4 of 7 (tier2, weakest) — real Yukon wild horses (Equus lambei) were
+// dun-colored with an upright mane and flowing tail, taller-legged than
+// everything in tier1 — the roster's first genuinely tall animal.
+function drawYukonHorse(ctx, e) {
+  drawQuadrupedLegs(ctx, e, 0.12);
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.ellipse(e.x, e.y, e.radius, e.radius * 0.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = shadeColor(e.color, -30);
+  ctx.beginPath();
+  ctx.moveTo(e.x + e.radius * 0.9, e.y - e.radius * 0.1);
+  ctx.quadraticCurveTo(e.x + e.radius * 1.3, e.y + e.radius * 0.3, e.x + e.radius * 1.1, e.y + e.radius * 0.7);
+  ctx.quadraticCurveTo(e.x + e.radius * 0.95, e.y + e.radius * 0.3, e.x + e.radius * 0.75, e.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.moveTo(e.x - e.radius * 0.7, e.y - e.radius * 0.15);
+  ctx.lineTo(e.x - e.radius * 1.15, e.y - e.radius * 0.65);
+  ctx.lineTo(e.x - e.radius * 0.85, e.y - e.radius * 0.65);
+  ctx.lineTo(e.x - e.radius * 0.5, e.y - e.radius * 0.1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(e.x - e.radius * 1.1, e.y - e.radius * 0.68, e.radius * 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = shadeColor(e.color, -35);
+  ctx.beginPath();
+  ctx.moveTo(e.x - e.radius * 0.95, e.y - e.radius * 0.95);
+  ctx.lineTo(e.x - e.radius * 0.65, e.y - e.radius * 0.35);
+  ctx.lineTo(e.x - e.radius * 0.8, e.y - e.radius * 0.3);
+  ctx.lineTo(e.x - e.radius * 1.1, e.y - e.radius * 0.85);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// 5 of 7 (tier2) — real short-faced bears (Arctodus) were the largest
+// Ice Age predator on this list, famous specifically for a SHORT, blunt
+// snout (unlike every other bear) rather than a long muzzle — drawn here
+// as a noticeably bigger head with the snout left off entirely, plus a
+// tall, bulky torso, rather than Giant Beaver's stocky-but-low build.
+function drawGiantShortFacedBear(ctx, e) {
+  drawQuadrupedLegs(ctx, e, 0.2);
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.ellipse(e.x, e.y, e.radius * 1.1, e.radius * 0.75, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = shadeColor(e.color, -15);
+  ctx.beginPath();
+  ctx.arc(e.x + e.radius * 1.0, e.y + e.radius * 0.15, e.radius * 0.15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.arc(e.x - e.radius * 0.85, e.y - e.radius * 0.1, e.radius * 0.65, 0, Math.PI * 2);
+  ctx.fill();
+  drawQuadrupedEars(ctx, e, 'round');
+  ctx.fillStyle = shadeColor(e.color, -20);
+  ctx.beginPath();
+  ctx.ellipse(e.x - e.radius * 1.35, e.y - e.radius * 0.05, e.radius * 0.2, e.radius * 0.16, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// 6 of 7 (tier2, strongest) — real woolly rhinoceroses (Coelodonta) had a
+// long, forward-swept front horn — THE defining field mark, drawn as a
+// prominent curved tusk-like shape off the snout — over a low, thick,
+// armored-looking body, the roster's bulkiest regular entry before the
+// mammoth itself.
+function drawArcticRhino(ctx, e) {
+  drawQuadrupedLegs(ctx, e, 0.22);
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.ellipse(e.x, e.y, e.radius * 1.15, e.radius * 0.7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = shadeColor(e.color, -15);
+  ctx.beginPath();
+  ctx.ellipse(e.x + e.radius * 0.9, e.y + e.radius * 0.2, e.radius * 0.2, e.radius * 0.15, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.ellipse(e.x - e.radius * 0.95, e.y, e.radius * 0.55, e.radius * 0.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#d8c9a0';
+  ctx.beginPath();
+  ctx.moveTo(e.x - e.radius * 1.3, e.y + e.radius * 0.15);
+  ctx.quadraticCurveTo(e.x - e.radius * 1.55, e.y - e.radius * 0.15, e.x - e.radius * 1.45, e.y - e.radius * 0.5);
+  ctx.quadraticCurveTo(e.x - e.radius * 1.35, e.y - e.radius * 0.1, e.x - e.radius * 1.2, e.y + e.radius * 0.15);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = shadeColor(e.color, -10);
+  ctx.beginPath();
+  ctx.ellipse(e.x - e.radius * 1.3, e.y + e.radius * 0.25, e.radius * 0.1, e.radius * 0.08, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// 7 of 7 — the roster's own boss (judgment call, flagged back to the peer
+// per the request's own "flag back if you'd rather split it differently":
+// of the 7 named creatures, this is the only one explicitly apex-sized/
+// last in the given list, so it's this stage's round-50 final boss — AND,
+// same "fewer tiers than 2 is already a supported, graceful shape"
+// precedent Deep Sea's Marine Iguana/bossTypes[2] reuse already
+// established (see getBossForRound()'s own highest-designed-tier
+// fallback), the SAME creature it reused at round 25 too, rather than
+// inventing an 8th creature nowhere in the request's own given list).
+// Real woolly mammoths (Mammuthus primigenius): a shaggy coat (the belly-
+// fringe strokes below), a high shoulder hump, big curved ivory tusks, and
+// a trunk — all 4 drawn here, the roster's biggest, most heavily
+// ornamented silhouette by a wide margin, matching the "standout visual"
+// billing every other map's own final boss gets.
+function drawWoollyMammoth(ctx, e) {
+  const r = e.radius;
+  drawQuadrupedLegs(ctx, e, 0.2);
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.ellipse(e.x, e.y - r * 0.05, r * 1.15, r * 0.85, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = shadeColor(e.color, -20);
+  ctx.lineWidth = Math.max(1.5, r * 0.06);
+  for (let i = -0.8; i <= 0.8; i += 0.25) {
+    ctx.beginPath();
+    ctx.moveTo(e.x + i * r, e.y + r * 0.5);
+    ctx.lineTo(e.x + i * r, e.y + r * 0.78);
+    ctx.stroke();
+  }
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.ellipse(e.x - r * 0.3, e.y - r * 0.65, r * 0.4, r * 0.35, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(e.x - r * 0.95, e.y - r * 0.1, r * 0.55, 0, Math.PI * 2);
+  ctx.fill();
+  drawQuadrupedEars(ctx, e, 'round');
+  ctx.fillStyle = shadeColor(e.color, -10);
+  ctx.beginPath();
+  ctx.moveTo(e.x - r * 1.3, e.y - r * 0.05);
+  ctx.quadraticCurveTo(e.x - r * 1.55, e.y + r * 0.35, e.x - r * 1.35, e.y + r * 0.65);
+  ctx.quadraticCurveTo(e.x - r * 1.5, e.y + r * 0.4, e.x - r * 1.15, e.y + r * 0.15);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#eee4cc';
+  [0.05, 0.22].forEach((dy) => {
+    ctx.beginPath();
+    ctx.moveTo(e.x - r * 1.1, e.y + r * dy);
+    ctx.quadraticCurveTo(e.x - r * 1.5, e.y + r * (dy + 0.3), e.x - r * 1.25, e.y + r * (dy + 0.55));
+    ctx.lineTo(e.x - r * 1.1, e.y + r * (dy + 0.3));
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
 const ENEMY_DRAW_FUNCTIONS = {
   ant: drawAnt,
   fireAnt: drawFireAnt,
@@ -5523,6 +5898,12 @@ const ENEMY_DRAW_FUNCTIONS = {
   glowingPlankton: drawGlowingPlankton,
   glowfish: drawGlowfish,
   anglerfish: drawAnglerfish,
+  woolyMice: drawWoolyMice,
+  scimitarCat: drawScimitarCat,
+  giantBeaver: drawGiantBeaver,
+  yukonHorse: drawYukonHorse,
+  giantShortFacedBear: drawGiantShortFacedBear,
+  arcticRhino: drawArcticRhino,
 };
 
 const BOSS_DRAW_FUNCTIONS = {
@@ -5555,6 +5936,7 @@ const BOSS_DRAW_FUNCTIONS = {
   // body-family exception as marsh-boss-tier-3's own comment above.
   'hollow-boss-tier-1': drawMournfulSphinx,
   'hollow-boss-tier-2': drawHollowCrow,
+  'blizzard-boss-tier-2': drawWoollyMammoth,
 };
 
 function drawFallbackCircle(ctx, e) {

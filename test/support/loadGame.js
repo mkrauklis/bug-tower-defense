@@ -363,6 +363,16 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // resets its cosmetic clock back to 0 each time the screen is entered.
       renderHollowSplash,
       getHollowSplashTime: () => hollowSplashTime,
+      // The Blizzard Event (second parallel event stage, direct follow-up
+      // request relayed from the peer session): the event-select screen
+      // sitting between the dock and either splash screen, and the
+      // Blizzard splash screen itself — same exported shape as the Hollow
+      // splash screen above, plus getStageBossName since the victory
+      // screen's text is now generic across both events.
+      renderEventSelect,
+      renderBlizzardSplash,
+      getBlizzardSplashTime: () => blizzardSplashTime,
+      getStageBossName,
       getTowersInRange, consumeTowersInRange, getOtherTowersOfSameType, destroyTowers,
       getConsumedTowerEffects: () => consumedTowerEffects,
       getProdigyOption, getProdigyTypeKeyFor,

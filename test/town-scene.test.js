@@ -76,14 +76,17 @@ test('the Town scene registers all 4 props at their real drawn positions, hit-te
   assert.equal(game.uiHitTest(width * 0.5 + 130, groundY - 60).id, 'start:play');
 });
 
-test('the old region ids still do exactly what they did before (Play -> mapSelect, Events -> hollowSplash, Barks Shop -> barksShop)', () => {
+test('the old region ids still do exactly what they did before (Play -> mapSelect, Events -> eventSelect, Barks Shop -> barksShop)', () => {
   const game = loadFullGameContext();
 
   game.activateRegion({ id: 'start:play' });
   assert.equal(game.getGameState(), 'mapSelect');
 
+  // Events now opens the event-select screen (two parallel event stages),
+  // rather than jumping straight into The Hollow Event's own splash screen
+  // — see test/the-blizzard-event.test.js for that screen's own coverage.
   game.activateRegion({ id: 'start:adventure' });
-  assert.equal(game.getGameState(), 'hollowSplash');
+  assert.equal(game.getGameState(), 'eventSelect');
 
   game.activateRegion({ id: 'start:barksShop' });
   assert.equal(game.getGameState(), 'barksShop');

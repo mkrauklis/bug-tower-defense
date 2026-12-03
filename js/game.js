@@ -201,6 +201,20 @@ const GAME_MODES = {
     horde: false,
     adventureRoundCap: 50,
   },
+  // Second parallel event stage, same shape as `adventure` above (own
+  // fixed map/roster, own round-50 boss climax) — reachable only via the
+  // event-select screen (see 'eventselect:blizzard' in activateRegion()),
+  // also deliberately left out of MENU_MODE_ORDER.
+  blizzard: {
+    name: 'The Blizzard Event',
+    description: 'A single continuous run to round 50 — the Woolly Mammoth awaits.',
+    healthMultiplier: 1,
+    speedMultiplier: 1,
+    bountyMultiplier: 1,
+    sandbox: false,
+    horde: false,
+    adventureRoundCap: 50,
+  },
 };
 
 // Every placed tower lives here, including the first one bought — there's
@@ -492,6 +506,7 @@ const BARKS_AWARD_BY_TERRAIN = {
   volcano: 100,
   deepSea: 100,
   hollow: 120,
+  blizzard: 120, // same tier as Hollow Event — its own parallel round-50 event stage
 };
 
 function getBarksAwardForTerrain(terrain) {
@@ -752,11 +767,23 @@ function triggerGameOver() {
 // shape as gameOverStats above, for the dedicated victory screen reached
 // once round 50's own wave (The Hollow Crow) is fully cleared — see the
 // round-cap check in update() for where this actually fires.
-let stageCompleteStats = { round: 0, modeName: '', barksAwarded: 0 };
+let stageCompleteStats = { round: 0, modeName: '', barksAwarded: 0, bossName: '' };
+
+// Reads the active map's own roster for whichever boss tier is highest
+// (same designed-tier lookup getBossForRound() uses, enemies.js) so the
+// victory screen's text names the right boss for whichever event stage
+// just finished, rather than hardcoding one event's boss — generic across
+// any number of future event stages, not just Hollow/Blizzard.
+function getStageBossName() {
+  const roster = getActiveRoster();
+  const tiers = Object.keys(roster.bossTypes).map(Number);
+  if (tiers.length === 0) return 'The boss';
+  return roster.bossTypes[Math.max(...tiers)].name;
+}
 
 function triggerStageComplete() {
   const barksAwarded = awardLevelCompleteBarks();
-  stageCompleteStats = { round, modeName: currentMode ? currentMode.name : '', barksAwarded };
+  stageCompleteStats = { round, modeName: currentMode ? currentMode.name : '', barksAwarded, bossName: getStageBossName() };
   gameState = 'stageComplete';
 }
 
@@ -2123,7 +2150,9 @@ function render() {
     else if (gameState === 'mapSelect') renderMapSelect(ctx);
     else if (gameState === 'modeSelect') renderModeSelect(ctx);
     else if (gameState === 'stageComplete') renderStageComplete(ctx);
+    else if (gameState === 'eventSelect') renderEventSelect(ctx);
     else if (gameState === 'hollowSplash') renderHollowSplash(ctx);
+    else if (gameState === 'blizzardSplash') renderBlizzardSplash(ctx);
     else if (gameState === 'barksShop') renderBarksShop(ctx);
     else if (gameState === 'worldMap') renderWorldMap(ctx);
     else renderGameOver(ctx);
@@ -3166,7 +3195,7 @@ function renderSandboxSpawnSection(ctx, x, width, startY) {
 // 'hollowSplash' (see renderHollowSplash below) joins this set too — the
 // Hollow Event's own title/cover screen, shown between clicking
 // "Adventures" on the main menu and the run itself actually starting.
-const MENU_STATES = new Set(['menu', 'mapSelect', 'modeSelect', 'gameOver', 'stageComplete', 'hollowSplash', 'barksShop', 'worldMap']);
+const MENU_STATES = new Set(['menu', 'mapSelect', 'modeSelect', 'gameOver', 'stageComplete', 'eventSelect', 'hollowSplash', 'blizzardSplash', 'barksShop', 'worldMap']);
 const MENU_MODE_ORDER = ['medium', 'horde', 'sandbox'];
 
 // `skipBackground` lets renderMenu() paint its own forest-trail backdrop
@@ -3221,6 +3250,12 @@ let menuTrophyEnemies = null;
 // for in-game rendering, just for a screen where nothing is actually
 // simulated. Advanced by loop() only while gameState is 'hollowSplash'.
 let hollowSplashTime = 0;
+
+// Same role as hollowSplashTime above, but for the Blizzard Event's own
+// splash screen (see renderBlizzardSplash below) — drives its own glow
+// pulses/drifting snow. Advanced by loop() only while gameState is
+// 'blizzardSplash'.
+let blizzardSplashTime = 0;
 
 // Same real-elapsed-time role as hollowSplashTime above, but for the main
 // menu itself — drives the pulsing glow on the "Events" button's own
@@ -3730,7 +3765,7 @@ function renderMenu(ctx) {
   // Dock + boat
   if (hovered('start:adventure')) drawTownHoverGlow(ctx, boatX - 110, groundY - 150, 220, 150, '#ff6e14');
   drawTownDockAndBoat(ctx, boatX, groundY, menuGlowTime);
-  drawTownPropLabel(ctx, boatX, groundY + 6, 'The Hollow Event');
+  drawTownPropLabel(ctx, boatX, groundY + 6, 'Events');
   uiRegisterRegion('start:adventure', boatX - 110, groundY - 150, 220, 150, {});
 
   // Guide NPC
@@ -4268,8 +4303,391 @@ function renderHollowSplash(ctx) {
 
   const backWidth = 150;
   const backHovered = Boolean(hoverRegion) && hoverRegion.id === 'hollowsplash:menu';
-  uiDrawButton(ctx, { x: 20, y: 20, w: backWidth, h: 32, label: '← Main Menu', hovered: backHovered });
+  uiDrawButton(ctx, { x: 20, y: 20, w: backWidth, h: 32, label: '← Events', hovered: backHovered });
   uiRegisterRegion('hollowsplash:menu', 20, 20, backWidth, 32, {});
+
+  drawMenuTooltip(ctx);
+}
+
+// ---------------------------------------------------------------------------
+// Event-select screen (gameState === 'eventSelect'): direct follow-up
+// request — "since there are now two events, the boat (dock) should open
+// an event-select screen listing both," each card routing into its own
+// existing/new splash screen rather than the dock jumping straight into
+// one event. Built from the shared UI toolkit (uiRoundRect/uiDrawButton)
+// rather than bespoke art, since this screen's only job is picking one of
+// two destinations — small boss-silhouette teasers (reusing each event's
+// own boss draw function at a small scale) give each card its own
+// identity without needing fresh art.
+// ---------------------------------------------------------------------------
+function drawEventSelectCard(ctx, x, y, w, h, { title, subtitle, accent, hovered, drawTeaser }) {
+  uiRoundRect(ctx, x, y, w, h, 10);
+  ctx.fillStyle = hovered ? '#1c2230' : '#141822';
+  ctx.fill();
+  ctx.strokeStyle = hovered ? accent : '#30384a';
+  ctx.lineWidth = hovered ? 3 : 1;
+  if (hovered) {
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 14;
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h * 0.62);
+  ctx.clip();
+  ctx.fillStyle = '#0a0c12';
+  ctx.fillRect(x, y, w, h * 0.62);
+  drawTeaser(ctx, x + w / 2, y + h * 0.33, h * 0.26);
+  ctx.restore();
+
+  ctx.fillStyle = '#f0f0f0';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText(title, x + w / 2, y + h * 0.66);
+
+  ctx.fillStyle = '#9aa0ae';
+  ctx.font = '13px sans-serif';
+  ctx.fillText(subtitle, x + w / 2, y + h * 0.66 + 26);
+  ctx.textAlign = 'left';
+}
+
+function renderEventSelect(ctx) {
+  uiBeginFrame();
+  drawMenuTitle(ctx, 'Events', 'Pick a special event stage — a single continuous run to round 50.');
+
+  const cardWidth = Math.min(300, (logicalWidth - 90) / 2);
+  const cardHeight = 300;
+  const gap = 30;
+  const totalWidth = cardWidth * 2 + gap;
+  const startX = logicalWidth / 2 - totalWidth / 2;
+  const cardY = 130;
+
+  const hollowHovered = Boolean(hoverRegion) && hoverRegion.id === 'eventselect:hollow';
+  drawEventSelectCard(ctx, startX, cardY, cardWidth, cardHeight, {
+    title: 'The Hollow Event',
+    subtitle: 'The Hollow Crow awaits',
+    accent: '#ff6e14',
+    hovered: hollowHovered,
+    drawTeaser: (c, cx, cy, r) => drawHollowCrow(c, { x: cx, y: cy, radius: r, color: MAP_ROSTERS.hollow.bossTypes[2].color }),
+  });
+  uiRegisterRegion('eventselect:hollow', startX, cardY, cardWidth, cardHeight, {});
+
+  const blizzardHovered = Boolean(hoverRegion) && hoverRegion.id === 'eventselect:blizzard';
+  const blizzardX = startX + cardWidth + gap;
+  drawEventSelectCard(ctx, blizzardX, cardY, cardWidth, cardHeight, {
+    title: 'The Blizzard Event',
+    subtitle: 'The Woolly Mammoth awaits',
+    accent: '#7ec8e3',
+    hovered: blizzardHovered,
+    drawTeaser: (c, cx, cy, r) => drawWoollyMammoth(c, { x: cx, y: cy, radius: r, color: MAP_ROSTERS.blizzard.bossTypes[2].color }),
+  });
+  uiRegisterRegion('eventselect:blizzard', blizzardX, cardY, cardWidth, cardHeight, {});
+
+  const backWidth = 120;
+  const backY = cardY + cardHeight + 30;
+  const backHovered = Boolean(hoverRegion) && hoverRegion.id === 'eventselect:menu';
+  uiDrawButton(ctx, {
+    x: logicalWidth / 2 - backWidth / 2,
+    y: backY,
+    w: backWidth,
+    h: 32,
+    label: '← Back',
+    hovered: backHovered,
+  });
+  uiRegisterRegion('eventselect:menu', logicalWidth / 2 - backWidth / 2, backY, backWidth, 32, {});
+
+  drawMenuTooltip(ctx);
+}
+
+// ---------------------------------------------------------------------------
+// The Blizzard Event's own title/cover screen (gameState === 'blizzardSplash'),
+// a second parallel event stage alongside The Hollow Event — direct
+// follow-up request: "reuse Hollow Event's title-screen pattern
+// structurally... but themed distinctly for Blizzard." Same composition
+// (night sky, distant silhouettes, jagged glowing title, boss drawn big,
+// ornate Play button) re-themed as a pale icy-blue blizzard night instead
+// of gothic horror: an aurora-streaked storm sky instead of a glowing
+// moon+graveyard, snow-capped mountain silhouettes instead of bare gothic
+// trees/fence, falling snow instead of rising embers, and the Woolly
+// Mammoth (enemies.js, same shared draw function the real round-50 fight
+// uses) instead of the Hollow Crow.
+// ---------------------------------------------------------------------------
+
+const BLIZZARD_SPLASH_STARS = buildHollowSplashScatter(60, 51.321, 23.145, 8.754);
+const BLIZZARD_SPLASH_SNOW = buildHollowSplashScatter(60, 7.231, 64.845, 21.654);
+
+function drawBlizzardSplashStars(ctx, w, skyHeight, time) {
+  ctx.save();
+  BLIZZARD_SPLASH_STARS.forEach((star) => {
+    const twinkle = 0.3 + 0.6 * Math.abs(Math.sin(time * 1.2 + star.phase));
+    ctx.fillStyle = `rgba(210, 230, 245, ${twinkle})`;
+    ctx.beginPath();
+    ctx.arc(star.xFrac * w, star.yFrac * skyHeight, 1 + (star.phase % 1), 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+// Slow-falling snow, the mirror image of drawHollowSplashEmbers' slow-RISING
+// embers — same scatter-and-loop technique, just drifting the other
+// direction and tinted pale instead of fiery.
+function drawBlizzardSplashSnow(ctx, w, sceneHeight, time) {
+  ctx.save();
+  BLIZZARD_SPLASH_SNOW.forEach((flake, i) => {
+    const speed = 0.05 + (i % 5) * 0.018;
+    const fallFrac = (flake.yFrac + time * speed) % 1;
+    const x = flake.xFrac * w + Math.sin(time * 0.5 + flake.phase) * 14;
+    const y = sceneHeight * fallFrac;
+    const alpha = 0.25 + 0.45 * Math.sin(fallFrac * Math.PI);
+    ctx.fillStyle = `rgba(235, 244, 250, ${Math.max(0, alpha)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, 1.4 + (i % 3) * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+// A few translucent drifting aurora ribbons across the upper sky — this
+// event's own "storm-cloud/aurora sky instead of a moon+graveyard" beat.
+function drawBlizzardAurora(ctx, w, skyHeight, time) {
+  ctx.save();
+  const bands = [
+    { yFrac: 0.12, color: 'rgba(110, 220, 170, 0.14)', speed: 0.3 },
+    { yFrac: 0.2, color: 'rgba(120, 180, 230, 0.12)', speed: 0.22 },
+    { yFrac: 0.3, color: 'rgba(170, 140, 220, 0.1)', speed: 0.26 },
+  ];
+  bands.forEach((band) => {
+    ctx.beginPath();
+    ctx.moveTo(0, skyHeight * band.yFrac);
+    const segments = 6;
+    for (let i = 1; i <= segments; i += 1) {
+      const x = (w * i) / segments;
+      const wave = Math.sin(time * band.speed + i * 1.3) * skyHeight * 0.05;
+      ctx.lineTo(x, skyHeight * band.yFrac + wave);
+    }
+    ctx.lineTo(w, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fillStyle = band.color;
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+// A snow-capped mountain silhouette — this event's own "distant graveyard/
+// fence" equivalent beat (background atmosphere, not a focal element).
+function drawSnowMountain(ctx, baseX, baseY, width, height, seed) {
+  ctx.save();
+  const peakX = baseX + Math.sin(seed) * width * 0.12;
+  ctx.beginPath();
+  ctx.moveTo(baseX - width / 2, baseY);
+  ctx.lineTo(peakX, baseY - height);
+  ctx.lineTo(baseX + width / 2, baseY);
+  ctx.closePath();
+  ctx.fillStyle = '#1c2a34';
+  ctx.fill();
+
+  const capHeight = height * 0.3;
+  ctx.beginPath();
+  ctx.moveTo(peakX - width * 0.09, baseY - height + capHeight);
+  ctx.lineTo(peakX, baseY - height);
+  ctx.lineTo(peakX + width * 0.09, baseY - height + capHeight);
+  ctx.lineTo(peakX + width * 0.04, baseY - height + capHeight * 1.3);
+  ctx.lineTo(peakX - width * 0.03, baseY - height + capHeight * 1.1);
+  ctx.closePath();
+  ctx.fillStyle = '#d8e8ef';
+  ctx.fill();
+  ctx.restore();
+}
+
+// This event's own icy-blue jagged title treatment — same layered-fillText
+// + measured-width spike-row technique drawHollowEventLogo uses, just
+// re-colored cold blue/white instead of fiery orange/red.
+function drawBlizzardEventLogo(ctx, cx, y, time) {
+  const text = 'THE BLIZZARD EVENT';
+  const pulse = 0.5 + 0.5 * Math.sin(time * 1.8);
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = "bold 46px Impact, 'Arial Narrow', sans-serif";
+
+  ctx.shadowColor = `rgba(${140 - Math.round(pulse * 40)}, 210, 255, ${0.75 + pulse * 0.25})`;
+  ctx.shadowBlur = 26 + pulse * 10;
+  ctx.fillStyle = '#05141c';
+  ctx.fillText(text, cx, y);
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = '#0a2430';
+  ctx.fillText(text, cx + 3, y + 4);
+
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#123a48';
+  ctx.strokeText(text, cx, y);
+  ctx.fillStyle = '#e4f6ff';
+  ctx.fillText(text, cx, y);
+
+  const metrics = ctx.measureText(text);
+  const textWidth = (metrics && metrics.width) || 420;
+  const left = cx - textWidth / 2;
+  const spikeCount = 9;
+  ctx.fillStyle = '#e4f6ff';
+  for (let i = 0; i < spikeCount; i += 1) {
+    const t = (i + 0.5) / spikeCount;
+    const sx = left + t * textWidth;
+    const spikeHeight = 7 + 6 * Math.abs(Math.sin(i * 2.7 + 1));
+    ctx.beginPath();
+    ctx.moveTo(sx - 5, y - 30);
+    ctx.lineTo(sx, y - 30 - spikeHeight);
+    ctx.lineTo(sx + 5, y - 30);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// The Woolly Mammoth itself, drawn big and front-and-center — same
+// bigger-pulsing-aura treatment drawHollowSplashCrow gives The Hollow
+// Crow, just an icy-blue chill aura and a frost-glint flare instead of a
+// blood-red one. Reuses drawWoollyMammoth (enemies.js) for the actual
+// body — same silhouette as the real round-50 fight; drawWoollyMammoth
+// itself, and the real in-game boss, are untouched.
+function drawBlizzardSplashMammoth(ctx, cx, cy, radius, time) {
+  const pulse = 0.5 + 0.5 * Math.sin(time * 2.2);
+  const boss = MAP_ROSTERS.blizzard.bossTypes[2]; // Woolly Mammoth — same color the real fight uses
+
+  ctx.save();
+  for (let i = 3; i >= 1; i -= 1) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * (1.15 + i * 0.22 + pulse * 0.05), 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(140, 200, 230, ${0.05 * i})`;
+    ctx.fill();
+  }
+  ctx.restore();
+
+  ctx.save();
+  ctx.shadowColor = `rgba(170, 225, 255, ${0.6 + pulse * 0.3})`;
+  ctx.shadowBlur = 40 + pulse * 20;
+  drawWoollyMammoth(ctx, { x: cx, y: cy, radius, color: boss.color });
+  ctx.restore();
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(255, 255, 255, 0.9)';
+  ctx.shadowBlur = 18 + pulse * 10;
+  ctx.fillStyle = `rgba(255, 255, 255, ${0.5 + pulse * 0.4})`;
+  ctx.beginPath();
+  ctx.arc(cx - radius * 0.8, cy, radius * 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// The splash's own standout Play button — same ornate-border/glow
+// treatment drawHollowSplashPlayButton uses, re-colored icy blue instead
+// of fiery orange, deliberately NOT built from the shared uiDrawButton()
+// every other screen's buttons use (uiRoundRect is still reused for the
+// rounded-rect path itself).
+function drawBlizzardSplashPlayButton(ctx, x, y, w, h, hovered, time) {
+  const pulse = 0.5 + 0.5 * Math.sin(time * 3);
+  ctx.save();
+
+  ctx.shadowColor = `rgba(130, 210, 255, ${0.5 + pulse * 0.3})`;
+  ctx.shadowBlur = hovered ? 30 : 18;
+  uiRoundRect(ctx, x, y, w, h, 10);
+  ctx.fillStyle = hovered ? '#0e2636' : '#0a1c28';
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  ctx.strokeStyle = '#041018';
+  ctx.lineWidth = 4;
+  uiRoundRect(ctx, x, y, w, h, 10);
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(150, ${210 + Math.round(pulse * 30)}, 255, 0.9)`;
+  ctx.lineWidth = 2;
+  uiRoundRect(ctx, x + 4, y + 4, w - 8, h - 8, 7);
+  ctx.stroke();
+
+  ctx.fillStyle = `rgba(200, 235, 255, ${0.7 + pulse * 0.3})`;
+  [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].forEach(([cornerX, cornerY]) => {
+    ctx.save();
+    ctx.translate(cornerX, cornerY);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-3, -3, 6, 6);
+    ctx.restore();
+  });
+
+  ctx.fillStyle = '#eaf7ff';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Begin the Blizzard Event', x + w / 2, y + h / 2 + 1);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.restore();
+}
+
+function renderBlizzardSplash(ctx) {
+  uiBeginFrame();
+
+  const w = logicalWidth;
+  const h = logicalHeight;
+  const sceneHeight = Math.min(h, 680);
+  const t = blizzardSplashTime;
+
+  ctx.fillStyle = '#0a1016';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = 'rgba(80, 140, 170, 0.07)';
+  ctx.fillRect(0, sceneHeight * 0.3, w, sceneHeight * 0.32);
+
+  drawBlizzardSplashStars(ctx, w, sceneHeight * 0.6, t);
+  drawBlizzardAurora(ctx, w, sceneHeight * 0.55, t);
+
+  const groundY = sceneHeight * 0.76;
+  [
+    { xFrac: 0.04, widthFrac: 0.22, heightFrac: 0.3, seed: 0.4 },
+    { xFrac: 0.18, widthFrac: 0.16, heightFrac: 0.22, seed: 2.1 },
+    { xFrac: 0.84, widthFrac: 0.18, heightFrac: 0.26, seed: 3.6 },
+    { xFrac: 0.97, widthFrac: 0.14, heightFrac: 0.19, seed: 5.2 },
+  ].forEach((mountain) => {
+    drawSnowMountain(
+      ctx,
+      w * mountain.xFrac,
+      groundY + 4,
+      w * mountain.widthFrac,
+      sceneHeight * mountain.heightFrac,
+      mountain.seed
+    );
+  });
+
+  ctx.fillStyle = '#0c1620';
+  ctx.fillRect(0, groundY, w, h - groundY);
+
+  drawBlizzardSplashSnow(ctx, w, sceneHeight, t);
+
+  drawBlizzardEventLogo(ctx, w / 2, sceneHeight * 0.17, t);
+
+  ctx.fillStyle = '#9fc6da';
+  ctx.font = 'italic 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText('A single continuous run to round 50. The Woolly Mammoth is waiting.', w / 2, sceneHeight * 0.17 + 26);
+  ctx.textAlign = 'left';
+
+  drawBlizzardSplashMammoth(ctx, w / 2, sceneHeight * 0.48, sceneHeight * 0.17, t);
+
+  const buttonWidth = Math.min(380, w - 60);
+  const buttonHeight = 56;
+  const buttonX = w / 2 - buttonWidth / 2;
+  const buttonY = groundY + 16;
+  const playHovered = Boolean(hoverRegion) && hoverRegion.id === 'blizzardsplash:play';
+  drawBlizzardSplashPlayButton(ctx, buttonX, buttonY, buttonWidth, buttonHeight, playHovered, t);
+  uiRegisterRegion('blizzardsplash:play', buttonX, buttonY, buttonWidth, buttonHeight, {});
+
+  const backWidth = 150;
+  const backHovered = Boolean(hoverRegion) && hoverRegion.id === 'blizzardsplash:menu';
+  uiDrawButton(ctx, { x: 20, y: 20, w: backWidth, h: 32, label: '← Events', hovered: backHovered });
+  uiRegisterRegion('blizzardsplash:menu', 20, 20, backWidth, 32, {});
 
   drawMenuTooltip(ctx);
 }
@@ -4492,7 +4910,7 @@ function renderStageComplete(ctx) {
   drawMenuTitle(
     ctx,
     'Victory!',
-    `${stageCompleteStats.modeName} complete — The Hollow Crow has fallen at round ${stageCompleteStats.round}.`
+    `${stageCompleteStats.modeName} complete — ${stageCompleteStats.bossName} has fallen at round ${stageCompleteStats.round}.`
   );
 
   if (stageCompleteStats.barksAwarded > 0) {
@@ -4914,7 +5332,10 @@ function getTooltipLines(region) {
   }
 
   if (region.id === 'start:play') return ['Pick a map, then a mode.', 'Every mode, including Sandbox and Horde.'];
-  if (region.id === 'start:adventure') return ['A single run to round 50 — The Hollow Crow awaits.'];
+  if (region.id === 'start:adventure') return ['Browse the special event stages.'];
+  if (region.id === 'eventselect:hollow') return ['A single run to round 50 — The Hollow Crow awaits.'];
+  if (region.id === 'eventselect:blizzard') return ['A single run to round 50 — the Woolly Mammoth awaits.'];
+  if (region.id === 'eventselect:menu') return ['Back to town.'];
   if (region.id === 'start:worldMap') return ['Open the World Map.', 'Pick a biome, then start a run.'];
   if (region.id === 'worldmap:back') return ['Back to town.'];
   if (region.id.startsWith('worldmap:play:')) {
@@ -5091,13 +5512,26 @@ function activateRegion(region) {
   }
 
   if (region.id === 'start:adventure') {
-    // Direct follow-up request: show the Hollow Event's own title/cover
-    // screen first, rather than dropping straight into round 1 — the
-    // actual run only starts once its own 'hollowsplash:play' button
-    // (below) is clicked. selectedMap/startGame('adventure') deliberately
-    // aren't called here anymore.
+    // Now opens the event-select screen (two parallel event stages)
+    // instead of jumping straight to a single splash screen.
+    gameState = 'eventSelect';
+    return;
+  }
+
+  if (region.id === 'eventselect:hollow') {
     hollowSplashTime = 0;
     gameState = 'hollowSplash';
+    return;
+  }
+
+  if (region.id === 'eventselect:blizzard') {
+    blizzardSplashTime = 0;
+    gameState = 'blizzardSplash';
+    return;
+  }
+
+  if (region.id === 'eventselect:menu') {
+    gameState = 'menu';
     return;
   }
 
@@ -5108,7 +5542,19 @@ function activateRegion(region) {
   }
 
   if (region.id === 'hollowsplash:menu') {
-    gameState = 'menu';
+    // Back returns to the event list it came from, not past it to town.
+    gameState = 'eventSelect';
+    return;
+  }
+
+  if (region.id === 'blizzardsplash:play') {
+    selectedMap = MAP_TYPES.theBlizzardEvent;
+    startGame('blizzard');
+    return;
+  }
+
+  if (region.id === 'blizzardsplash:menu') {
+    gameState = 'eventSelect';
     return;
   }
 
@@ -5491,6 +5937,8 @@ function loop(timestamp) {
     // are cosmetic only, so — same as the menu trophy trail above — this
     // runs on real elapsed time rather than the fixed-step accumulator.
     hollowSplashTime += frameTime;
+  } else if (gameState === 'blizzardSplash') {
+    blizzardSplashTime += frameTime;
   }
 
   render();

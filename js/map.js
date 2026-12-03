@@ -3289,6 +3289,318 @@ function renderHollowDecor(ctx, decor, time = 0) {
 const HOLLOW_EVENT_PATH_COLORS = { outline: '#3a2614', fill: '#8a5a32' };
 
 // ---------------------------------------------------------------------------
+// The Blizzard Event (direct follow-up request, relayed from the peer
+// session): a SECOND Adventure-style stage, parallel to The Hollow Event
+// (left completely untouched by this) — "a frozen ancient dig site," NOT
+// the existing Tundra map reused: snow-covered mountain backdrop, icy fog/
+// mist, exposed frozen ground/permafrost patches, scattered bones/fossil
+// hints. Built open-field from the start (every built-in map already is —
+// see TUNDRA_FORTRESS's own comment for that conversion's history), same
+// single-goal/single-spawn-edge shape Volcanic/Deep Sea/Hollow already
+// use, not Tundra's own 2-path/2-goal shape. `paths` below is kept as a
+// harmless unused fallback, reusing TUNDRA_PATH_A's own shape directly
+// (same "reuse an existing shape for the kept fallback" convention Hollow
+// Event's own `paths` used, reusing Deep Forest's) — nothing here actually
+// reads it; see MAP_TYPES.theBlizzardEvent's own comment below.
+//
+// Goal: an excavation pit (this stage's own "ancient dig site" centerpiece)
+// with a huge curved mammoth tusk and partial ribcage jutting up out of
+// the permafrost, frost still clinging to the exposed ivory — literal
+// foreshadowing of the round-50 boss (Woolly Mammoth, BLIZZARD_ROSTER,
+// enemies.js) waiting at the end of the dig. A small wooden excavation
+// frame/tripod stands beside it, the one piece of "ancient dig site"
+// human equipment on the map, same "permanent addition standing right at
+// the goal" pattern Volcanic's own fortified bunker uses next to its lava
+// vent.
+const BLIZZARD_DIG_SITE = { x: 760, y: 360, size: 72 };
+
+const BLIZZARD_GOAL = { x: BLIZZARD_DIG_SITE.x, y: BLIZZARD_DIG_SITE.y, size: BLIZZARD_DIG_SITE.size, radius: 70 };
+
+// Mirrors every other single-path open-field map's own left-edge entry
+// (see VOLCANIC_SPAWN_EDGE/HOLLOW_SPAWN_EDGE's own comments) — no reason
+// for this stage to enter from anywhere else.
+const BLIZZARD_SPAWN_EDGE = { x1: -10, y1: 80, x2: -10, y2: 560 };
+
+// Obstacles: frozen permafrost blocks — jagged, frost-cracked ice blocks
+// rather than Volcanic's glowing fissures or Hollow's fallen branches, the
+// stage's own "exposed frozen ground" terrain feature made into a real
+// hazard. Same capsule {x1,y1,x2,y2,radius} shape every open-field
+// obstacle shares, one per rough quadrant and clear of the goal/spawn
+// edge, same placement discipline every other map's own obstacle set
+// uses.
+const BLIZZARD_ICE_BLOCKS = [
+  { x1: 160, y1: 160, x2: 220, y2: 190, radius: 20 },
+  { x1: 480, y1: 120, x2: 540, y2: 150, radius: 19 },
+  { x1: 260, y1: 420, x2: 320, y2: 450, radius: 20 },
+  { x1: 560, y1: 480, x2: 620, y2: 510, radius: 19 },
+  { x1: 680, y1: 150, x2: 740, y2: 180, radius: 18 },
+  { x1: 150, y1: 500, x2: 210, y2: 530, radius: 19 },
+];
+
+// Purely decorative (same "hand-placed clear of every obstacle/goal"
+// convention every other map's own decor-only arrays use) — snow mounds,
+// pale icy boulders, and small exposed fossil/bone fragments scattered
+// near the dig site itself.
+const BLIZZARD_SNOWDRIFTS = [
+  { x: 320, y: 90, r: 34 }, { x: 700, y: 560, r: 38 }, { x: 420, y: 560, r: 30 },
+  { x: 120, y: 380, r: 32 }, { x: 840, y: 480, r: 28 },
+];
+
+const BLIZZARD_ICE_BOULDERS = [
+  { x: 60, y: 280, r: 28 }, { x: 870, y: 70, r: 26 }, { x: 900, y: 580, r: 30 },
+  { x: 60, y: 540, r: 26 }, { x: 900, y: 150, r: 24 }, { x: 540, y: 50, r: 22 },
+];
+
+const BLIZZARD_BONE_SCATTER = [
+  { x: 640, y: 300, rotation: 0.4, size: 16 },
+  { x: 830, y: 410, rotation: -0.6, size: 14 },
+  { x: 700, y: 450, rotation: 1.1, size: 12 },
+  { x: 620, y: 420, rotation: -0.2, size: 15 },
+];
+
+const BLIZZARD_DIG_FRAME = { x: BLIZZARD_DIG_SITE.x - 56, y: BLIZZARD_DIG_SITE.y - 8, size: 44 };
+
+// Icy fog/mist (the request's own explicit ask): a handful of large, very
+// low-alpha soft blobs that drift slowly sideways over time — drawn LAST,
+// over every other decor layer including the goal, so it genuinely reads
+// as a haze sitting over the whole scene rather than ground-level decor.
+// Deliberately low alpha (0.08 each) so it adds atmosphere without
+// meaningfully hurting gameplay visibility.
+const BLIZZARD_FOG_BLOBS = [
+  { x: 200, y: 200, r: 160, speed: 0.15 },
+  { x: 650, y: 150, r: 140, speed: -0.12 },
+  { x: 420, y: 480, r: 180, speed: 0.1 },
+  { x: 820, y: 350, r: 130, speed: -0.18 },
+];
+
+function drawBlizzardFog(ctx, time = 0) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(220, 232, 240, 0.08)';
+  BLIZZARD_FOG_BLOBS.forEach((blob) => {
+    const driftX = blob.x + Math.sin(time * blob.speed) * 40;
+    ctx.beginPath();
+    ctx.ellipse(driftX, blob.y, blob.r, blob.r * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+// Snow-mound decor — 2 overlapping soft white ellipses with a cool pale-
+// blue shadowed underside, same "layered ellipse cluster" shape family as
+// every other terrain's own rock/boulder decor.
+function drawSnowdrift(ctx, x, y, r) {
+  ctx.fillStyle = '#c2d8e2';
+  ctx.beginPath();
+  ctx.ellipse(x, y + r * 0.15, r * 0.95, r * 0.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#eef6fa';
+  ctx.beginPath();
+  ctx.ellipse(x, y, r * 0.8, r * 0.48, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(x - r * 0.3, y - r * 0.15, r * 0.4, r * 0.26, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// Pale icy boulder — same layered-ellipse-cluster body Volcanic's own
+// drawObsidianRock/Tundra's own drawSnowBoulder use, with a bright glassy
+// highlight streak standing in for obsidian's own glossy sheen (ice is
+// glossy too, just cold-pale instead of near-black).
+function drawIceBoulder(ctx, x, y, r) {
+  ctx.fillStyle = '#9fc0d0';
+  [[-0.4, 0.1, 1], [0.3, 0.2, 0.8], [0, -0.3, 0.65]].forEach(([dx, dy, scale]) => {
+    ctx.beginPath();
+    ctx.ellipse(x + dx * r, y + dy * r, r * 0.55 * scale, r * 0.4 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.beginPath();
+  ctx.ellipse(x - r * 0.15, y - r * 0.4, r * 0.18, r * 0.06, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+  applyBlobShading(ctx, x, y, r);
+}
+
+// A small exposed bone/rib fragment, half-buried — pale ivory, a simple
+// curved capsule so it reads as bone without needing a full skeleton
+// illustration; just enough to sell "ancient dig site" as ground litter.
+function drawFossilBone(ctx, x, y, rotation, size) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rotation);
+  ctx.fillStyle = '#ded2b4';
+  ctx.beginPath();
+  ctx.moveTo(-size * 0.5, 0);
+  ctx.quadraticCurveTo(-size * 0.2, -size * 0.3, size * 0.5, -size * 0.1);
+  ctx.quadraticCurveTo(size * 0.2, size * 0.25, -size * 0.5, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+  ctx.beginPath();
+  ctx.ellipse(0, -size * 0.08, size * 0.15, size * 0.08, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// The actual open-field obstacle: a frost-cracked permafrost ice block —
+// same capsule-rotation technique drawLavaFissure (Volcanic)/
+// drawFallenBranchObstacle (Hollow) already use, with dark cold-blue
+// cracks standing in for Volcanic's own glowing lava (frozen, not hot —
+// no inner glow here, just a pale icy body and a frost-rime highlight).
+function drawPermafrostBlock(ctx, obstacle) {
+  const { x1, y1, x2, y2, radius } = obstacle;
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  const angle = Math.atan2(y2 - y1, x2 - x1);
+  const cx = (x1 + x2) / 2;
+  const cy = (y1 + y2) / 2;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+
+  ctx.fillStyle = '#b4cedb';
+  ctx.beginPath();
+  ctx.moveTo(-length / 2, -radius * 0.5);
+  ctx.lineTo(length / 2, -radius * 0.35);
+  ctx.lineTo(length / 2, radius * 0.35);
+  ctx.lineTo(-length / 2, radius * 0.5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(60, 90, 105, 0.55)';
+  ctx.lineWidth = Math.max(1, radius * 0.1);
+  [-0.3, 0, 0.3].forEach((t) => {
+    ctx.beginPath();
+    ctx.moveTo(t * length, -radius * 0.4);
+    ctx.lineTo(t * length + radius * 0.3, radius * 0.4);
+    ctx.stroke();
+  });
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.beginPath();
+  ctx.ellipse(-length * 0.15, -radius * 0.2, length * 0.2, radius * 0.12, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  applyBlobShading(ctx, 0, 0, radius);
+  ctx.restore();
+}
+
+// This stage's own "ancient dig site" human equipment — a simple wooden
+// A-frame tripod with a hanging pulley rope, standing beside the pit, the
+// one deliberately non-prehistoric element on the map (same "defenders'
+// own equipment standing right at the goal" role Volcanic's own fortified
+// bunker plays next to its lava vent).
+function drawExcavationFrame(ctx, x, y, size) {
+  ctx.save();
+  ctx.strokeStyle = '#4a3420';
+  ctx.lineWidth = Math.max(2, size * 0.09);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - size * 0.4, y + size * 0.6);
+  ctx.lineTo(x, y - size * 0.75);
+  ctx.lineTo(x + size * 0.4, y + size * 0.6);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - size * 0.2, y + size * 0.15);
+  ctx.lineTo(x + size * 0.2, y + size * 0.15);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#2a1f14';
+  ctx.lineWidth = Math.max(1, size * 0.03);
+  ctx.beginPath();
+  ctx.moveTo(x, y - size * 0.75);
+  ctx.lineTo(x, y + size * 0.1);
+  ctx.stroke();
+  ctx.fillStyle = '#2a1f14';
+  ctx.beginPath();
+  ctx.arc(x, y + size * 0.12, size * 0.05, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// Marks the stage's own goal — the excavation pit every enemy walks into.
+// A dark ring of dug-up earth/exposed permafrost (contrasting the white
+// snow all around it, same "the goal gets its own drawn landmark" role
+// Volcanic's drawLavaVent/Hollow's drawHollowTreeGoal play), with a big
+// curved ivory mammoth tusk and a partial ribcage jutting up out of it —
+// small white "frost" sparkle dots clinging to the exposed bone so it
+// reads as genuinely frozen, not just lying in dirt.
+function drawDigSitePit(ctx, x, y, size, time = 0) {
+  ctx.save();
+  ctx.fillStyle = '#2a2420';
+  ctx.beginPath();
+  ctx.ellipse(x, y, size, size * 0.62, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#4a4038';
+  ctx.lineWidth = Math.max(2, size * 0.1);
+  ctx.beginPath();
+  ctx.ellipse(x, y, size * 0.92, size * 0.56, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#17120f';
+  ctx.beginPath();
+  ctx.ellipse(x, y, size * 0.72, size * 0.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Ribcage — a few curved bone arcs behind the tusk.
+  ctx.strokeStyle = '#ded2b4';
+  ctx.lineWidth = Math.max(2, size * 0.07);
+  ctx.lineCap = 'round';
+  [-0.3, -0.1, 0.1].forEach((dy) => {
+    ctx.beginPath();
+    ctx.arc(x + size * 0.1, y + size * dy, size * 0.3, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+  });
+
+  // The big curved tusk, the centerpiece.
+  ctx.fillStyle = '#eee4cc';
+  ctx.beginPath();
+  ctx.moveTo(x - size * 0.05, y + size * 0.15);
+  ctx.quadraticCurveTo(x - size * 0.5, y - size * 0.05, x - size * 0.42, y - size * 0.45);
+  ctx.quadraticCurveTo(x - size * 0.3, y - size * 0.1, x + size * 0.1, y + size * 0.3);
+  ctx.closePath();
+  ctx.fill();
+
+  // Frost sparkle clinging to the exposed bone.
+  const twinkle = 0.5 + 0.5 * Math.sin(time * 1.6);
+  ctx.fillStyle = `rgba(255, 255, 255, ${0.5 + twinkle * 0.4})`;
+  [[-0.3, -0.2], [-0.15, -0.35], [0.0, -0.05], [0.08, -0.3]].forEach(([dx, dy]) => {
+    ctx.beginPath();
+    ctx.arc(x + dx * size, y + dy * size, size * 0.025, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+const BLIZZARD_EVENT_DECOR = {
+  snowdrifts: BLIZZARD_SNOWDRIFTS,
+  boulders: BLIZZARD_ICE_BOULDERS,
+  bones: BLIZZARD_BONE_SCATTER,
+  goal: BLIZZARD_DIG_SITE,
+  iceBlocks: BLIZZARD_ICE_BLOCKS,
+  frame: BLIZZARD_DIG_FRAME,
+};
+
+// Snowdrifts/boulders first (background), then the ice-block obstacles,
+// then the small bone litter, then the dig-site pit itself and its
+// excavation frame, THEN the drifting fog on top of everything — same
+// back-to-front layering convention every other renderXDecor function
+// above uses, with the fog as one final atmospheric pass.
+function renderBlizzardDecor(ctx, decor, time = 0) {
+  decor.snowdrifts.forEach((drift) => drawSnowdrift(ctx, drift.x, drift.y, drift.r));
+  decor.boulders.forEach((boulder) => drawIceBoulder(ctx, boulder.x, boulder.y, boulder.r));
+  if (decor.iceBlocks) decor.iceBlocks.forEach((block) => drawPermafrostBlock(ctx, block));
+  decor.bones.forEach((bone) => drawFossilBone(ctx, bone.x, bone.y, bone.rotation, bone.size));
+  if (decor.goal) drawDigSitePit(ctx, decor.goal.x, decor.goal.y, decor.goal.size, time);
+  if (decor.frame) drawExcavationFrame(ctx, decor.frame.x, decor.frame.y, decor.frame.size);
+  drawBlizzardFog(ctx, time);
+}
+
+// A cold, pale icy-blue path fill — unused fallback (see `paths` above),
+// kept only so map.pathWidth/map.pathColors readers elsewhere still have
+// something non-empty, same convention every other open-field map's own
+// kept `pathColors` follows.
+const BLIZZARD_EVENT_PATH_COLORS = { outline: '#2a3a44', fill: '#c8dce8' };
+
+// ---------------------------------------------------------------------------
 // Pixel-grain texture pass (direct request, relayed from the peer
 // session: "make the textures better... ground/terrain on every map:
 // add subtle color variation, noise/grain, or small detail marks...
@@ -3878,6 +4190,13 @@ const TERRAIN_THEMES = {
   // here too, same as every other dark theme above; the orange canopies/
   // leaf litter are what actually carry the "autumn" read.
   hollow: { background: '#1a1006', renderDecor: renderHollowDecor },
+  // The Blizzard Event ("Adventures," second event stage): a pale,
+  // overcast icy blue-gray — deliberately moodier/grayer than Tundra's
+  // own bright '#d6e8f0' (an "ancient dig site under a blizzard sky,"
+  // not a cheerful snow day), with the drifting fog layer
+  // (drawBlizzardFog above) doing the rest of the "icy fog/mist" work the
+  // request asked for.
+  blizzard: { background: '#90a8b8', renderDecor: renderBlizzardDecor },
   // Deep Sea (direct request: "dark blue"): a deep, dark navy rather than
   // the near-black-with-no-hue every other dark theme above uses — the
   // one theme where the request named a specific color family, so this
@@ -4114,6 +4433,30 @@ const MAP_TYPES = {
     goal: HOLLOW_TREE_GOAL,
     obstacles: HOLLOW_BRANCHES,
     spawnEdge: HOLLOW_SPAWN_EDGE,
+  },
+  // The Blizzard Event ("Adventures," direct follow-up request relayed
+  // from the peer session): a SECOND Adventure-style stage, parallel to
+  // The Hollow Event above (untouched by this) — also deliberately NOT in
+  // MAP_TYPE_ORDER below, reached only via the new event-select screen
+  // (game.js's 'eventselect:blizzard' handler), never the normal "Choose
+  // a Map" carousel. See BLIZZARD_DIG_SITE's own comment above for the
+  // full design — a frozen ancient dig site, not Tundra reused.
+  theBlizzardEvent: {
+    id: 'theBlizzardEvent',
+    name: 'The Blizzard Event',
+    builtin: true,
+    // Kept as a harmless unused fallback, same convention as every other
+    // open-field map's own `paths` — reuses TUNDRA_PATH_A's own shape
+    // directly (see BLIZZARD_DIG_SITE's own comment).
+    paths: [TUNDRA_PATH_A],
+    pathWidth: 56,
+    pathColors: BLIZZARD_EVENT_PATH_COLORS,
+    terrain: 'blizzard',
+    decor: BLIZZARD_EVENT_DECOR,
+    openField: true,
+    goal: BLIZZARD_GOAL,
+    obstacles: BLIZZARD_ICE_BLOCKS,
+    spawnEdge: BLIZZARD_SPAWN_EDGE,
   },
   // Deep Sea (direct request: "ruins, sand... dark blue... the [goal
   // structure] will be a submarine" — see DEEP_SEA_SUBMARINE/
