@@ -329,6 +329,16 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // applyStemBarkTexture() directly and confirm every touched tower
       // still renders without throwing.
       applyStemBarkTexture, drawSunflower, drawRose, drawMushroom, drawCorpseFlower, drawArcticWillow,
+      // Booming Bananas (new feature): lets a test drive the actual fuse/
+      // detonation logic directly (updateBoomingBananas), read the
+      // detonation-flash effect list the same getter-for-reassigned-array
+      // convention getActiveEnemies/getFloatingTexts above already use,
+      // and call the real draw functions, same "renderX never throws"
+      // pattern used everywhere else in this file.
+      updateBoomingBananas, updateBoomBursts, renderBoomBursts,
+      getBoomBursts: () => boomBursts,
+      BOOMING_BANANAS_FUSE_SECONDS, BOOM_BURST_DURATION,
+      drawBoomingBananas, drawBoomBurst,
       getMapPaths: () => MAP_PATHS,
       getSelectedMap: () => selectedMap,
       setSelectedMap: (map) => { selectedMap = map; },

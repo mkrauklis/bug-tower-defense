@@ -254,10 +254,83 @@ const SHOP_ITEMS = [
   { typeKey: 'corpseFlower', name: 'Corpse Flower', cost: 750 }, // direct request — a brand-new 5th base tower
   { typeKey: 'arcticWillow', name: 'Arctic Willow', cost: 80 }, // direct request — a brand-new 6th base tower
   { typeKey: 'bananaPlant', name: 'Banana Plant', cost: 70 }, // direct request — a brand-new 7th base tower, the first waterType: true tower
+  // Booming Bananas (new feature, relayed from the peer session): a
+  // one-shot, consumable placeable (not a persistent tower) — see
+  // TOWER_TYPES.boomingBananas (towers.js) for why it still goes through
+  // this same SHOP_ITEMS/selectedShopItem flow despite being consumable,
+  // and updateBoomingBananas() below for its fuse/detonation logic. $25 —
+  // a cash cost, same currency every other shop item uses (not Barks),
+  // deliberately well under Sunflower's $50 (the cheapest PERSISTENT
+  // tower) since this is spent once per use, not a standing investment.
+  { typeKey: 'boomingBananas', name: 'Booming Bananas', cost: 25 },
 ];
 
 function getShopItemCost(item) {
   return item.cost;
+}
+
+// Booming Bananas (new feature, relayed from the peer session): a one-shot
+// consumable placed exactly like a tower (see handleCanvasTap()'s existing
+// selectedShopItem placement flow — completely unmodified for this; it
+// already treats "any TOWER_TYPES entry" generically) but with none of a
+// real tower's ongoing behavior. Rather than inventing a parallel
+// placement/blocking system, it's a genuine TOWER_TYPES entry (so it gets
+// placement-blocking/valid-ground/visual-size for free, the exact
+// "follows the same placement rules" the request asked for) with
+// TOWER_TYPES.boomingBananas.consumable === true as the one flag that
+// opts it out of the parts that don't apply: updateTowerAttack() and the
+// open-field movement loop both skip it (see their own call
+// sites/early-returns), and its upgradePaths are [null, null, null], the
+// same "no upgrades" shape the Prodigies already use.
+const BOOMING_BANANAS_FUSE_SECONDS = 0.5;
+
+// Ticked every frame (like updateTowerAttack) rather than only while armed
+// for placement — once placed, a bomb's own fuse must keep burning
+// regardless of what the player does next. Collects detonations first,
+// then removes them from `towers` in one pass after the loop, rather than
+// mutating `towers` while iterating it.
+function updateBoomingBananas(deltaSeconds) {
+  const detonated = [];
+  towers.forEach((tower) => {
+    if (tower.type !== 'boomingBananas') return;
+    tower.fuseTimer += deltaSeconds;
+    tower.fuseProgress = Math.min(1, tower.fuseTimer / BOOMING_BANANAS_FUSE_SECONDS);
+    if (tower.fuseTimer >= BOOMING_BANANAS_FUSE_SECONDS) detonated.push(tower);
+  });
+  if (detonated.length === 0) return;
+
+  detonated.forEach((tower) => {
+    const { damage, range } = TOWER_TYPES.boomingBananas.baseStats;
+    // Same "retarget damageEnemy() generically" AoE approach every other
+    // radius effect in the game already uses — see applyAvalancheSplash's
+    // own comment above for the fuller explanation.
+    getEnemiesInRadius(tower.x, tower.y, range).forEach((enemy) => damageEnemy(enemy, damage, tower));
+    boomBursts.push({ x: tower.x, y: tower.y, radius: range, timeRemaining: BOOM_BURST_DURATION });
+    if (selectedTower === tower) selectedTower = null; // same cleanup the sell-tower handler does
+  });
+  towers = towers.filter((tower) => !detonated.includes(tower));
+}
+
+// Visual-only detonation flashes (new feature) — same small standalone
+// effect-array shape dirtTrailMarks/floatingTexts already use, so a burst
+// can keep animating for BOOM_BURST_DURATION after the bomb itself (and
+// its tile) is already gone from `towers`, instead of coupling the visual
+// to the tower object's own (very short) lifetime.
+let boomBursts = [];
+const BOOM_BURST_DURATION = 0.4;
+
+function updateBoomBursts(deltaSeconds) {
+  boomBursts.forEach((burst) => {
+    burst.timeRemaining -= deltaSeconds;
+  });
+  boomBursts = boomBursts.filter((burst) => burst.timeRemaining > 0);
+}
+
+function renderBoomBursts(ctx) {
+  boomBursts.forEach((burst) => {
+    const progress = 1 - burst.timeRemaining / BOOM_BURST_DURATION;
+    drawBoomBurst(ctx, burst.x, burst.y, burst.radius, progress);
+  });
 }
 
 // The Fungal Mess's reanimated purple zombie deals this flat amount when it
@@ -638,6 +711,7 @@ function startGame(modeKey) {
   selectedTower = null;
   selectedShopItem = null;
   dirtTrailMarks = [];
+  boomBursts = [];
   lanternfishActive = false;
   lanternfishTimer = 0;
   lanternfishTriggeredRound = 0;
@@ -1155,6 +1229,11 @@ function getStrongestAuraFor(targetTower) {
 }
 
 function updateTowerAttack(tower, x, y, deltaSeconds) {
+  // Booming Bananas (new feature): a one-shot consumable, not an attacking
+  // tower — its own fuse/detonation is handled entirely by
+  // updateBoomingBananas() instead. Checked first, before any of the aura/
+  // Fertilizer lookups below run for no reason.
+  if (tower.type === 'boomingBananas') return;
   // Enable Path's aura buffs a tower's *primary* attack only (range/
   // damage/interval) — the same scoping the old ladybug damage-boost used
   // ("your towers hit harder," not every damage source in the game, so
@@ -1876,7 +1955,16 @@ function update(deltaSeconds) {
   // attacking this same frame, so a tower that just walked into range
   // can fire immediately rather than waiting a frame. No-op on every
   // map before Deep Forest.
-  if (MAP_OPEN_FIELD) towers.forEach((tower) => updateTowerMovement(tower, deltaSeconds));
+  // Booming Bananas (new feature) never walks — a planted bomb, not a
+  // creature — so it's excluded here the same way every other per-tower
+  // loop below excludes it, via its own early-return/filter.
+  if (MAP_OPEN_FIELD) {
+    towers.forEach((tower) => {
+      if (tower.type !== 'boomingBananas') updateTowerMovement(tower, deltaSeconds);
+    });
+  }
+  updateBoomingBananas(deltaSeconds);
+  updateBoomBursts(deltaSeconds);
   updateDirtTrailMarks(deltaSeconds);
   // Checked every frame (cheap — a terrain check plus a modulo; see
   // lanternfishTriggeredRound's own comment for why a guard here, rather
@@ -2041,6 +2129,7 @@ function render() {
 
   towers.forEach((tower) => renderTowerGroundEffects(ctx, tower));
   towers.forEach((tower) => drawTowerWithRay(tower, tower.x, tower.y));
+  renderBoomBursts(ctx); // Booming Bananas' own detonation flashes
 
   renderEnemies(ctx, animationTime);
   renderProjectiles(ctx);
@@ -4532,6 +4621,14 @@ function renderUI(ctx) {
 function getTooltipLines(region) {
   if (region.id.startsWith('shop:')) {
     const item = region.data;
+    if (TOWER_TYPES[item.typeKey].consumable) {
+      const { damage, range } = TOWER_TYPES[item.typeKey].baseStats;
+      return [
+        item.name,
+        `$${getShopItemCost(item)} — place on open ground`,
+        `One-time use: explodes after ${BOOMING_BANANAS_FUSE_SECONDS}s for ${damage} damage in a ${range}px radius.`,
+      ];
+    }
     return [item.name, `$${getShopItemCost(item)} — place on open ground`];
   }
 

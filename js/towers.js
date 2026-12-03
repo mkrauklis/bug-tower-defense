@@ -1304,6 +1304,44 @@ const TOWER_TYPES = {
       },
     ],
   },
+  // Booming Bananas (new feature, relayed from the peer session): a
+  // one-shot, consumable placeable, NOT a persistent tower — click-to-place
+  // like any other tower (same SHOP_ITEMS/selectedShopItem flow, so it
+  // automatically follows every existing placement rule: occupies a tile,
+  // blocked by obstacles/other towers' own spots, needs valid ground, etc.
+  // — see game.js's handleCanvasTap()), but 0.5s after being placed it
+  // detonates for a flat 10 damage to everything in range, then removes
+  // itself from the board (see updateBoomingBananas() in game.js). The
+  // `consumable: true` flag is what everywhere else in game.js reads to
+  // skip the normal ongoing-attack/walking/upgrade machinery for it —
+  // same "every tower goes through the same generic pipeline, one flag
+  // opts out of the parts that don't apply" shape the Prodigies' own
+  // upgradePaths: [null, null, null] already established below.
+  // `baseStats.range` here is deliberately the actual BLAST radius, not a
+  // targeting range (this never attacks) — doing it this way means the
+  // existing shop-placement hover preview (render(), reads
+  // TOWER_TYPES[...].baseStats.range to draw a dashed preview circle)
+  // shows the real blast radius for free, with no new preview code needed.
+  // Judgment calls (flagged back per the request's own ask): cost $25
+  // (cheap/one-shot — well under Sunflower's $50, the cheapest PERSISTENT
+  // tower), a 80px blast radius (in line with Banana Plant's own small-AoE
+  // effects — Toxic Bloom's pollenCloud radius 70, Root Pulse's 110), and
+  // art themed off Banana Plant's own banana-cluster look (same bulbous-
+  // ellipse-cluster technique as drawBananaPlant below) but ripe yellow
+  // and bundled with a lit fuse — clearly a planted bomb, not a growing
+  // plant. See drawBoomingBananas()/drawBoomBurst() below for the art.
+  boomingBananas: {
+    name: 'Booming Bananas',
+    baseStats: {
+      damage: 10,
+      size: 18,
+      color: '#f4d03f',
+      range: 80, // the blast radius — see the top comment above
+      attackInterval: 0,
+    },
+    consumable: true,
+    upgradePaths: [null, null, null],
+  },
   // Prodigies (direct request, reworked from an earlier standalone-tower
   // design to an UPGRADE instead): one ultimate, 4th-tier form per base
   // type (Sunflower/Rose/Mushroom). Once a tower of one of these 3
@@ -1502,6 +1540,13 @@ function createTower(typeKey) {
     // placed tower done," not a persistent per-slot or per-type lifetime
     // stat.
     totalDamageDealt: 0,
+    // Booming Bananas (new feature) only: seconds since this was placed,
+    // and that same value normalized to 0..1 against its own fuse length
+    // — set by updateBoomingBananas() in game.js, read by
+    // drawBoomingBananas() below to grow/brighten the lit-fuse spark as
+    // detonation approaches. 0 and unused on every other tower type.
+    fuseTimer: 0,
+    fuseProgress: 0,
     // 'projectile' unless a type states its own baseAttackType (Prodigies
     // only, so far — e.g. the Sunlit Conductor's continuous ray — since
     // every other tower starts as a thrown projectile and only switches
@@ -2150,6 +2195,7 @@ const TOWER_LEG_COUNT = {
   corpseFlower: 4,
   arcticWillow: 4,
   bananaPlant: 4,
+  boomingBananas: 0, // a planted bomb sitting on the ground, not a walking creature
 };
 const DEFAULT_TOWER_WALK_SPEED = 14;
 const DEFAULT_TOWER_LEG_COUNT = 4;
@@ -2405,6 +2451,8 @@ function renderTower(ctx, tower, x, y, time) {
       tower.chosenPath === 1 ? tower.upgradesPurchased : 0,
       tower.chosenPath === 2 ? tower.upgradesPurchased : 0
     );
+  } else if (tower.type === 'boomingBananas') {
+    drawBoomingBananas(ctx, x, y, size, tower.stats.color, tower.fuseProgress, time);
   } else if (tower.type === 'amorphophallusTitanum') {
     // The gas ring is drawn first/behind the flower itself — same
     // "ambient effect renders under the tower's own body" convention
@@ -3903,6 +3951,107 @@ function drawBananaPlant(ctx, x, y, size, color, glow, time, flashAmount, tangle
     ctx.fill();
   }
 
+  ctx.restore();
+}
+
+// Booming Bananas (new feature): a small bundle of ripe yellow bananas
+// sitting directly on the ground with a lit fuse — themed off Banana
+// Plant's own banana-cluster look (same bulbous-ellipse-cluster technique
+// as drawBananaPlant above, just ripe yellow and tied in a tight bundle
+// rather than a spread growing cluster) but clearly a thrown/planted bomb,
+// not a growing plant: no stem, no roots, no wind sway. `fuseProgress`
+// (0 at placement, 1 right at detonation) grows and brightens the fuse's
+// own spark, and adds a light "about to blow" shake, as a tension cue.
+function drawBoomingBananas(ctx, x, y, size, color, fuseProgress, time) {
+  const shake = fuseProgress > 0.6 ? (fuseProgress - 0.6) * 4 * Math.sin(time * 40) : 0;
+  const cx = x + shake;
+
+  // A small dirt mound it's sitting on, same flat-shape/blob-shading
+  // convention every other ground prop in the game uses.
+  ctx.fillStyle = '#4a3b24';
+  ctx.beginPath();
+  ctx.ellipse(x, y + size * 0.3, size * 0.8, size * 0.28, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // The banana bundle itself — 3 bulbous ripe-yellow bananas fanned
+  // tightly together (fewer, tighter, and more upright than Banana
+  // Plant's own spread-out growing cluster, to read as a bundled bomb).
+  const bananaCount = 3;
+  const darker = shadeColor(color, -14);
+  for (let i = 0; i < bananaCount; i += 1) {
+    const t = i / (bananaCount - 1);
+    const bx = cx + (t - 0.5) * size * 0.65;
+    const by = y + size * 0.1 + Math.abs(t - 0.5) * size * 0.1;
+    ctx.fillStyle = i % 2 === 0 ? color : darker;
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate((t - 0.5) * 0.5);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, size * 0.22, size * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // A small dark tip cap on each banana, like a real bunch.
+    ctx.fillStyle = '#5a4020';
+    ctx.beginPath();
+    ctx.ellipse(0, -size * 0.46, size * 0.07, size * 0.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  // A glossy highlight per banana, same technique drawBananaPlant uses.
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+  for (let i = 0; i < bananaCount; i += 1) {
+    const t = i / (bananaCount - 1);
+    const bx = cx + (t - 0.5) * size * 0.65 - size * 0.06;
+    const by = y + size * 0.1 + Math.abs(t - 0.5) * size * 0.1 - size * 0.1;
+    ctx.beginPath();
+    ctx.ellipse(bx, by, size * 0.06, size * 0.16, (t - 0.5) * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // A thin twine tying the bundle together at its neck.
+  ctx.strokeStyle = '#6b5636';
+  ctx.lineWidth = Math.max(1.5, size * 0.07);
+  ctx.beginPath();
+  ctx.ellipse(cx, y - size * 0.38, size * 0.32, size * 0.12, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // The lit fuse: a short dark stick rising from the bundle's neck, with
+  // a bright, flickering ember at its tip that grows and flares faster
+  // the closer fuseProgress gets to 1.
+  const fuseTipX = cx + size * 0.08;
+  const fuseTipY = y - size * 0.72 - fuseProgress * size * 0.1;
+  ctx.strokeStyle = '#3a2810';
+  ctx.lineWidth = Math.max(1.5, size * 0.08);
+  ctx.beginPath();
+  ctx.moveTo(cx, y - size * 0.42);
+  ctx.quadraticCurveTo(cx + size * 0.18, y - size * 0.6, fuseTipX, fuseTipY);
+  ctx.stroke();
+
+  const flicker = 0.6 + 0.4 * Math.sin(time * (16 + fuseProgress * 30));
+  ctx.shadowColor = 'rgba(255, 160, 40, 0.9)';
+  ctx.shadowBlur = 8 + fuseProgress * 14 + flicker * 4;
+  ctx.fillStyle = `rgba(255, ${180 + Math.round(flicker * 50)}, 80, 1)`;
+  ctx.beginPath();
+  ctx.arc(fuseTipX, fuseTipY, size * (0.09 + fuseProgress * 0.08), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
+// Booming Bananas' own detonation burst (new feature): a bright flash plus
+// an expanding ring, same "fading ring reads as an AoE pulse" technique
+// The Mangler/Storm Path's own shockwavePulse already uses (see
+// drawTowerWithRay's own shockwavePulse block in game.js) — `progress`
+// goes 0 (just detonated) to 1 (fully faded).
+function drawBoomBurst(ctx, x, y, radius, progress) {
+  ctx.save();
+  ctx.fillStyle = `rgba(255, 210, 110, ${Math.max(0, 0.6 - progress * 0.6)})`;
+  ctx.beginPath();
+  ctx.arc(x, y, radius * (0.3 + progress * 0.4), 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = `rgba(255, 150, 60, ${Math.max(0, 1 - progress)})`;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(x, y, radius * progress, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.restore();
 }
 
