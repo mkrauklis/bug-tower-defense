@@ -268,6 +268,7 @@ const SHOP_ITEMS = [
   { typeKey: 'corpseFlower', name: 'Corpse Flower', cost: 750 }, // direct request — a brand-new 5th base tower
   { typeKey: 'arcticWillow', name: 'Arctic Willow', cost: 80 }, // direct request — a brand-new 6th base tower
   { typeKey: 'bananaPlant', name: 'Banana Plant', cost: 70 }, // direct request — a brand-new 7th base tower, the first waterType: true tower
+  { typeKey: 'pineTree', name: 'Pine Tree', cost: 75 }, // direct request — a brand-new 8th base tower, between Arctic Willow's $80 and Banana Plant's $70
   // Booming Bananas (new feature, relayed from the peer session): a
   // one-shot, consumable placeable (not a persistent tower) — see
   // TOWER_TYPES.boomingBananas (towers.js) for why it still goes through
@@ -1391,6 +1392,7 @@ function updateTowerAttack(tower, x, y, deltaSeconds) {
   if (tower.stomp) updateTowerStomp(tower, x, y, deltaSeconds);
   if (tower.rootPulse) updateTowerRootPulse(tower, x, y, deltaSeconds);
   if (tower.stems) updateTowerStems(tower, x, y, deltaSeconds);
+  if (tower.pinecone) updateTowerPinecones(tower, x, y, deltaSeconds);
   tower.shockwavePulse = Math.max(0, tower.shockwavePulse - deltaSeconds);
 }
 
@@ -1597,6 +1599,35 @@ function updateTowerStems(tower, x, y, deltaSeconds) {
     (a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)
   );
   targets.slice(0, tower.stems.targetCount).forEach((target) => damageEnemy(target, tower.stems.damage, tower));
+}
+
+// Pine Tree's Pinecone Path (direct request, relayed from the peer
+// session): a second, independent attack on its own cooldown — "throws
+// explosive pinecone(s) at random spot(s) within range... not aimed at
+// the nearest/strongest enemy, genuinely randomized." Picks a uniformly-
+// random point inside the tower's own range circle (sqrt(random()) for
+// the radius term, not a flat random() — a flat draw would bunch points
+// near the center, since a thin ring near the edge still covers more
+// area than a thin ring near the center at the same radius step) and
+// deals splash damage via getEnemiesInRadius()+damageEnemy() — the same
+// generic "retarget damageEnemy()" AoE approach every other splash effect
+// in the game already uses (applyAvalancheSplash/Root Pulse/etc.) — then
+// reuses Booming Bananas' own boomBursts visual for the landing flash,
+// rather than a second near-identical burst effect just for this.
+const PINECONE_SPLASH_RADIUS = 65; // unspecified by the request — constant across all 4 tiers, since only damage/count/rate were given as escalating
+function updateTowerPinecones(tower, x, y, deltaSeconds) {
+  tower.pineconeCooldown -= deltaSeconds;
+  if (tower.pineconeCooldown > 0) return;
+  tower.pineconeCooldown = tower.pinecone.interval;
+
+  for (let i = 0; i < tower.pinecone.count; i += 1) {
+    const angle = random() * Math.PI * 2;
+    const dist = Math.sqrt(random()) * tower.stats.range;
+    const landX = x + Math.cos(angle) * dist;
+    const landY = y + Math.sin(angle) * dist;
+    getEnemiesInRadius(landX, landY, PINECONE_SPLASH_RADIUS).forEach((enemy) => damageEnemy(enemy, tower.pinecone.damage, tower));
+    boomBursts.push({ x: landX, y: landY, radius: PINECONE_SPLASH_RADIUS, timeRemaining: BOOM_BURST_DURATION });
+  }
 }
 
 // Every other tower whose center sits within `mushroom`'s own range stat —

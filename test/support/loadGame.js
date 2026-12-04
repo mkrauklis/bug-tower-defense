@@ -348,6 +348,12 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // logic directly (updateThorns) and call its own draw function, same
       // pattern as Booming Bananas just above.
       updateThorns, drawThorns,
+      // Pine Tree (new base tower, relayed from the peer session): lets a
+      // test drive the actual random-landing-spot pinecone splash logic
+      // directly (updateTowerPinecones), read the shared splash radius
+      // constant, and call the real draw function, same conventions as
+      // Booming Bananas/Thorns just above.
+      updateTowerPinecones, PINECONE_SPLASH_RADIUS, drawPineTree,
       getMapPaths: () => MAP_PATHS,
       getSelectedMap: () => selectedMap,
       setSelectedMap: (map) => { selectedMap = map; },

@@ -1304,6 +1304,103 @@ const TOWER_TYPES = {
       },
     ],
   },
+  // Pine Tree (direct request, relayed from the peer session): a brand-new
+  // 8th base tower, 2 damage/sec baseline ("shooting pine needles at
+  // enemies in range" — a standard single-target ranged attack like every
+  // other base tower, no special projectile handling needed). Only its
+  // first upgrade path (of what the request calls out as more than one
+  // eventually) is built so far — upgradePaths[1]/[2] stay null until
+  // their own follow-up requests land, same one-path-at-a-time pattern
+  // Corpse Flower/Mushroom's own paths used.
+  //
+  // Pinecone Path: the tower's own periodic SECOND attack — "throws 1
+  // explosive pinecone every 3s that deals splash damage to anything
+  // within range of where it lands... the landing spot is random within
+  // the tower's range, not aimed." Read (per the request's own ask to
+  // flag any different interpretation) as: the 5/7/9/12 damage figures
+  // given at each tier are the pinecone's OWN splash damage, scaling
+  // per tier, layered on top of — not replacing — the unchanging 2 dmg/
+  // sec needle attack. `pinecone` is a whole-object replace each tier
+  // (same convention puddle/spark/shockwave/rootPulse already use):
+  // {count, damage, interval}, see updateTowerPinecones()/
+  // PINECONE_SPLASH_RADIUS in game.js for the actual random-landing-spot
+  // splash logic (getEnemiesInRadius()+damageEnemy(), the same generic
+  // "retarget damageEnemy()" approach every other AoE effect in the game
+  // uses — no new damage pathway). Like Root Pulse/Stems above, this
+  // fires on its own cooldown independent of whether the tower is
+  // currently attacking anything with its base attack.
+  //
+  // Visuals read literally from the request: pineconeVisualCount grows
+  // the pinecone cluster visibly on the tree's own body each tier
+  // (3 -> 5 -> 7 -> 9, continuing the escalation tier 4's own text
+  // doesn't explicitly restate but doesn't contradict either); hasDarkStump
+  // (tier 2 only, "stump/trunk base turns a darker brown") is a new,
+  // narrowly-scoped visual flag rather than reusing the whole-tower
+  // `color` field, since only the trunk/stump changes, not the foliage;
+  // "grows taller" (tiers 1/3/4, tier 2 silent on height) reuses the
+  // existing generic sizeMultiplier mechanism outright rather than a new
+  // height field — tier 4's bigger jump (1.35x vs 1.1x/1.15x) is what
+  // makes it read as "way taller, biggest of the 4" once compounded with
+  // the earlier tiers. Judgment calls made (flagged back per the
+  // request's own ask): $75 to place (between Arctic Willow's $80 and
+  // Banana Plant's $70 — another mid-tier base tower); upgrade costs
+  // 50/250/600/1250, matching the existing curve every other path with a
+  // balance pass already settled on; a 65px splash radius (unspecified by
+  // the request), constant across all 4 tiers since only damage/count/
+  // rate were given as escalating, not radius; tier 4 kept the
+  // "Pinecone Bomb" name exactly as suggested.
+  pineTree: {
+    name: 'Pine Tree',
+    baseStats: {
+      damage: 2,
+      size: 20,
+      color: '#2e6b3e', // pine-green foliage
+      range: 150,
+      attackInterval: 1, // 2 damage once a second = 2 dps baseline, the literal spec
+    },
+    upgradePaths: [
+      {
+        name: 'Pinecone Path',
+        upgrades: [
+          {
+            name: 'More Pinecones',
+            description:
+              'Pine Tree gains a second attack: every 3s it throws an explosive pinecone at a random spot within ' +
+              'range, dealing 5 splash damage to anything caught in the blast. The tree grows slightly taller and ' +
+              'gains 3 pinecones visible on its body.',
+            cost: 50,
+            effects: { pinecone: { count: 1, damage: 5, interval: 3 }, sizeMultiplier: 1.1, pineconeVisualCount: 3 },
+          },
+          {
+            name: 'Pineconades',
+            description:
+              'Pinecones are thrown twice as often (every 1.5s) and deal more damage. The tree gains more ' +
+              'pinecones on itself, and its stump/trunk base turns a darker brown.',
+            cost: 250,
+            effects: { pinecone: { count: 1, damage: 7, interval: 1.5 }, pineconeVisualCount: 5, hasDarkStump: true },
+          },
+          {
+            name: 'Pine Field',
+            description:
+              'Pine Tree now throws 2 pinecones per cycle (still randomized landing spots within range), each ' +
+              'dealing more damage. More pinecones appear on its body, and the tree grows taller again.',
+            cost: 600,
+            effects: { pinecone: { count: 2, damage: 9, interval: 1.5 }, sizeMultiplier: 1.15, pineconeVisualCount: 7 },
+          },
+          {
+            name: 'Pinecone Bomb',
+            description:
+              'Pine Tree now throws 3 pinecones per cycle, each dealing heavy damage. The tree grows way taller — ' +
+              'the biggest of the 4 tiers.',
+            cost: 1250,
+            effects: { pinecone: { count: 3, damage: 12, interval: 1.5 }, sizeMultiplier: 1.35, pineconeVisualCount: 9 },
+          },
+        ],
+      },
+      null,
+      null,
+    ],
+  },
   // Booming Bananas (new feature, relayed from the peer session): a
   // one-shot, consumable placeable, NOT a persistent tower — click-to-place
   // like any other tower (same SHOP_ITEMS/selectedShopItem flow, so it
@@ -1851,6 +1948,16 @@ function createTower(typeKey) {
     // Rides along on the tower's own ordinary attack via the generalized
     // projectile.pollenCloud field and applyPollenCloud() (enemies.js).
     pollenCloud: null,
+    // Pine Tree's Pinecone Path (direct request): a second, independent
+    // attack on its own cooldown, same "don't fire instantly" convention
+    // puddle/spark/shockwave/rootPulse/stems above already use — whole-
+    // object replace {count, damage, interval}, null until the path's
+    // first tier. See updateTowerPinecones() in game.js. pineconeVisualCount
+    // and hasDarkStump are visual-only, read by drawPineTree() below.
+    pinecone: null,
+    pineconeCooldown: 0,
+    pineconeVisualCount: 0,
+    hasDarkStump: false,
     // The Mangler (Rose's Prodigy) only: every grabInterval seconds,
     // grabs one random non-boss enemy in range for grabDamage bonus
     // damage, holding it immobilized for grabDuration — on top of (not
@@ -2131,6 +2238,15 @@ function purchaseUpgrade(tower, pathIndex) {
   // Banana Plant's Bloom Path: whole-object replace, same convention as
   // root/slow/freeze/splash above.
   if (effects.pollenCloud) tower.pollenCloud = effects.pollenCloud;
+  // Pine Tree's Pinecone Path: whole-object replace, same "don't fire
+  // instantly on purchase" convention puddle/spark/shockwave/rootPulse/
+  // stems above already use.
+  if (effects.pinecone) {
+    tower.pinecone = effects.pinecone;
+    tower.pineconeCooldown = effects.pinecone.interval;
+  }
+  if (effects.pineconeVisualCount !== undefined) tower.pineconeVisualCount = effects.pineconeVisualCount;
+  if (effects.hasDarkStump) tower.hasDarkStump = true;
 
   tower.upgradesPurchased += 1;
   return true;
@@ -2553,6 +2669,8 @@ function renderTower(ctx, tower, x, y, time) {
       tower.chosenPath === 1 ? tower.upgradesPurchased : 0,
       tower.chosenPath === 2 ? tower.upgradesPurchased : 0
     );
+  } else if (tower.type === 'pineTree') {
+    drawPineTree(ctx, x, y, size, tower.stats.color, tower.glow, time, flashAmount, tower.pineconeVisualCount, tower.hasDarkStump);
   } else if (tower.type === 'boomingBananas') {
     drawBoomingBananas(ctx, x, y, size, tower.stats.color, tower.fuseProgress, time);
   } else if (tower.type === 'thorns') {
@@ -4249,6 +4367,88 @@ function drawBananaLeaf(ctx, x, y, size, color, angle) {
   ctx.moveTo(0, -size * 0.1);
   ctx.lineTo(0, size * 0.4);
   ctx.stroke();
+  ctx.restore();
+}
+
+// Pine Tree (direct request, relayed from the peer session): a classic
+// layered-conifer silhouette — 3 stacked, overlapping triangular foliage
+// tiers narrowing toward the top, alternating shade for a bit of depth,
+// above a short trunk/stump. Foliage is kept close to (x, y) — same
+// "keep the real visual mass near the tower's own anchor point, not
+// offset far to one side" fix drawBananaPlant's own comment above
+// explains (a far-offset mass puts it outside the selection ring).
+// pineconeVisualCount/hasDarkStump are Pinecone Path's own tiered visual
+// traits (towers.js' TOWER_TYPES.pineTree, purchaseUpgrade below) — 0/
+// false pre-upgrade, so a base Pine Tree draws with no pinecones and a
+// plain stump.
+function drawPineTree(ctx, x, y, size, color, glow, time, flashAmount, pineconeVisualCount, hasDarkStump) {
+  const stemHeight = size * 0.5;
+  const groundY = y + stemHeight;
+  const sway = Math.sin(time * 1.1 + x * 0.012) * 0.035;
+
+  ctx.save();
+  ctx.translate(x, groundY);
+  ctx.rotate(sway);
+  ctx.translate(-x, -groundY);
+
+  // Trunk/stump — darkens once Pineconades (tier 2) is bought.
+  const stumpColor = hasDarkStump ? '#3e2a18' : '#6d4c35';
+  ctx.fillStyle = stumpColor;
+  ctx.strokeStyle = shadeColor(stumpColor, -25);
+  ctx.lineWidth = 1;
+  ctx.fillRect(x - size * 0.1, y, size * 0.2, stemHeight);
+  ctx.strokeRect(x - size * 0.1, y, size * 0.2, stemHeight);
+  applyStemBarkTexture(ctx, x - size * 0.1, y, size * 0.2, stemHeight, stumpColor);
+
+  ctx.translate(x, y);
+  ctx.scale(1 + flashAmount * 0.12, 1 + flashAmount * 0.12);
+  ctx.translate(-x, -y);
+
+  if (glow) {
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = 20;
+  }
+
+  // 3 overlapping triangular tiers, each narrower and shifted up from the
+  // last — the foliage mass spans roughly from y - size*0.9 (the peak) to
+  // y + size*0.3 (the bottom tier's own base), centered close to (x, y).
+  const darker = shadeColor(color, -14);
+  const tierCount = 3;
+  const tierHeight = size * 0.75;
+  const foliageBottom = y + size * 0.3;
+  for (let i = 0; i < tierCount; i += 1) {
+    const tierBaseY = foliageBottom - i * tierHeight * 0.6; // overlap for a fuller look
+    const tierTopY = tierBaseY - tierHeight;
+    const halfWidth = size * 0.7 * (1 - i * 0.22); // narrower each tier going up
+    ctx.fillStyle = i % 2 === 0 ? color : darker;
+    ctx.beginPath();
+    ctx.moveTo(x - halfWidth, tierBaseY);
+    ctx.lineTo(x + halfWidth, tierBaseY);
+    ctx.lineTo(x, tierTopY);
+    ctx.closePath();
+    ctx.fill();
+  }
+  applyBlobShading(ctx, x, y - size * 0.3, size * 0.75);
+
+  // Pinecones scattered across the foliage — a simple deterministic
+  // scatter (not real randomness) so they sit in the same spots every
+  // frame instead of swimming around.
+  if (pineconeVisualCount > 0) {
+    ctx.fillStyle = '#6b4a2b';
+    ctx.strokeStyle = shadeColor('#6b4a2b', -20);
+    ctx.lineWidth = Math.max(1, size * 0.03);
+    for (let i = 0; i < pineconeVisualCount; i += 1) {
+      const seed = i * 2.39996; // golden-angle-ish spacing, avoids any visible repeating pattern
+      const spread = (i % tierCount) / tierCount;
+      const px = x + Math.cos(seed) * size * (0.25 + spread * 0.4);
+      const py = foliageBottom - spread * tierHeight * 1.8 + Math.sin(seed) * size * 0.1;
+      ctx.beginPath();
+      ctx.ellipse(px, py, size * 0.08, size * 0.11, seed, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
   ctx.restore();
 }
 
