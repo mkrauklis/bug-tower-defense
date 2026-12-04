@@ -80,25 +80,53 @@ test('renderWorldMap draws the island backdrop and one pin per real terrain map,
   });
 });
 
-// --- Events pin (direct follow-up request, relayed from the peer session) -
-// "add 'Events' as its own marker/pin on the World Map... clicking it
-// opens the existing event-select screen... same as the dock/boat route
-// does today." Floats in open water (EVENTS_PIN_LAYOUT) rather than being
-// one of WORLD_MAP_REGION_LAYOUT's own biome entries, since it isn't tied
-// to a single MAP_TYPE_ORDER map.
+// --- Events' own island (correction to an earlier pass, relayed from the
+// peer session): "it shouldn't just be a flag icon/pin overlaid on the
+// existing combined landmass — Events should have its own distinct map
+// region, the same way each biome... is its own drawn region on the World
+// Map island... give Events its own small island/landmass area... and
+// still carry the red flag + 'EVENT' callout on it." EVENTS_ISLAND_LAYOUT
+// (map.js) is deliberately NOT one of WORLD_MAP_REGION_LAYOUT's own
+// entries — that table stays strictly 1:1 with MAP_TYPE_ORDER (see the
+// "nothing extra" test above) and Events isn't a real MAP_TYPE — but it
+// now carries the same fx/fy/rx/ry/color shape every real land region's
+// own entry does, since it drives an actual drawn landmass, not just a
+// pin position.
 
-test('EVENTS_PIN_LAYOUT sits outside every real biome/bay region, so the pin reads as its own separate marker', () => {
+test('EVENTS_ISLAND_LAYOUT has its own real land-region shape (position, size, color) and sits outside every real biome/bay region', () => {
   const game = loadFullGameContext();
-  assert.equal(typeof game.EVENTS_PIN_LAYOUT.fx, 'number');
-  assert.equal(typeof game.EVENTS_PIN_LAYOUT.fy, 'number');
+  assert.equal(typeof game.EVENTS_ISLAND_LAYOUT.fx, 'number');
+  assert.equal(typeof game.EVENTS_ISLAND_LAYOUT.fy, 'number');
+  assert.equal(typeof game.EVENTS_ISLAND_LAYOUT.rx, 'number');
+  assert.equal(typeof game.EVENTS_ISLAND_LAYOUT.ry, 'number');
+  assert.equal(typeof game.EVENTS_ISLAND_LAYOUT.color, 'string');
+
   Object.values(game.WORLD_MAP_REGION_LAYOUT).forEach((region) => {
-    const dx = game.EVENTS_PIN_LAYOUT.fx - region.fx;
-    const dy = game.EVENTS_PIN_LAYOUT.fy - region.fy;
-    assert.ok(Math.sqrt(dx * dx + dy * dy) > 0.25, 'must not sit on top of an existing biome/bay pin');
+    const dx = game.EVENTS_ISLAND_LAYOUT.fx - region.fx;
+    const dy = game.EVENTS_ISLAND_LAYOUT.fy - region.fy;
+    assert.ok(Math.sqrt(dx * dx + dy * dy) > 0.25, 'must not sit on top of an existing biome/bay region');
   });
+  // It must stay out of WORLD_MAP_REGION_LAYOUT itself — see that table's
+  // own "exactly MAP_TYPE_ORDER, nothing extra" test above.
+  assert.ok(!Object.keys(game.WORLD_MAP_REGION_LAYOUT).includes('events'));
 });
 
-test('drawEventPinFlag renders without throwing, at a few sizes', () => {
+test('drawWorldMapIsland draws a 2nd, visibly smaller island for Events, not just another lobe of the main landmass', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  assert.doesNotThrow(() => game.drawWorldMapIsland(ctx, 40, 100, 800, 420, 0));
+
+  // Smaller than the smallest real biome's own blob radius (deepSea has
+  // no blob/land of its own, so compare against the smallest LAND region).
+  const smallestBiomeR = Math.min(
+    ...Object.values(game.WORLD_MAP_REGION_LAYOUT)
+      .filter((region) => region.land)
+      .map((region) => Math.min(region.rx, region.ry))
+  );
+  assert.ok(Math.min(game.EVENTS_ISLAND_LAYOUT.rx, game.EVENTS_ISLAND_LAYOUT.ry) < smallestBiomeR, 'reads as a small island, not another full-size biome');
+});
+
+test('drawEventPinFlag (still used as the featured-event callout on the island\'s own marker) renders without throwing, at a few sizes', () => {
   const game = loadFullGameContext();
   const ctx = makeNoopCtx();
   assert.doesNotThrow(() => game.drawEventPinFlag(ctx, 0, 0, 4));

@@ -535,12 +535,12 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // one shared table both the island art and renderWorldMap's own
       // pin placement read from.
       drawWorldMapIsland, WORLD_MAP_REGION_LAYOUT,
-      // Events pin (direct follow-up request, relayed from the peer
-      // session): a second entry point into the event-select screen,
-      // drawn directly on the World Map. EVENTS_PIN_LAYOUT/
-      // drawEventPinFlag let a test exercise its own placement/icon code
-      // directly, same shape as the biome pins' own exports above.
-      EVENTS_PIN_LAYOUT, drawEventPinFlag,
+      // Events marker + its own small island (direct follow-up request,
+      // relayed from the peer session, corrected from an earlier flag-pin
+      // pass): EVENTS_ISLAND_LAYOUT (map.js)/drawEventPinFlag let a test
+      // exercise its own placement/icon code directly, same shape as the
+      // biome regions' own WORLD_MAP_REGION_LAYOUT export above.
+      EVENTS_ISLAND_LAYOUT, drawEventPinFlag,
       // Front-on sunset-backdrop follow-up (direct request, with a
       // reference screenshot): lets a test confirm the sky is actually
       // drawn as the expected band stack rather than only checking
