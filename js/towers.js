@@ -1728,6 +1728,20 @@ function createTower(typeKey) {
     // placed tower done," not a persistent per-slot or per-type lifetime
     // stat.
     totalDamageDealt: 0,
+    // Alchemy's "Rotting" mode (new feature, relayed from the peer
+    // session) only — all 3 fields are harmless/unused defaults on every
+    // other mode. lastTouchedRound: the round this tower was last
+    // placed/upgraded/Cleansed, set by game.js's touchTowerRot() (round 0
+    // here just means "never touched yet," same as every tower technically
+    // being placed in round 1 or later). rotBaseStats: this tower's own
+    // last CLEAN damage/range, snapshotted once by applyRotDecay() the
+    // moment it first starts decaying, so touchTowerRot() always has an
+    // exact value to restore; null means "not currently rotted." rotLevel:
+    // that same decay normalized to 0..1, read by renderTower() below to
+    // scale the moldy overlay's opacity.
+    lastTouchedRound: 0,
+    rotBaseStats: null,
+    rotLevel: 0,
     // Booming Bananas (new feature) only: seconds since this was placed,
     // and that same value normalized to 0..1 against its own fuse length
     // — set by updateBoomingBananas() in game.js, read by
@@ -2703,6 +2717,37 @@ function renderTower(ctx, tower, x, y, time) {
 
   if (tower.orbit) renderTowerOrbit(ctx, tower, x, y);
   if (tower.clouds) renderTowerClouds(ctx, tower, x, y);
+  // Alchemy's "Rotting" mode only — rotLevel stays 0 (the drawn-nothing
+  // default) on every other mode, so this is a no-op there.
+  if (tower.rotLevel > 0) drawRotOverlay(ctx, x, y, size, tower.rotLevel);
+}
+
+// A handful of translucent grey-green blotches over the tower's own
+// silhouette, growing more opaque as rotLevel climbs toward 1 — cheap
+// stand-in for "visibly turning grey/moldy," the request's own words,
+// without needing bespoke decayed art per tower type. Drawn last, on top
+// of everything else renderTower() already drew, same "ambient overlay
+// rides on top" convention drawFlame/drawSparks above already use.
+function drawRotOverlay(ctx, x, y, size, rotLevel) {
+  ctx.save();
+  // Live-verification follow-up: the original olive-green (#5c6b4a) at a
+  // lower alpha read as essentially invisible against most towers' own
+  // bright colors once actually screenshotted in-game — bumped to a
+  // darker, muddier tone with a higher alpha ceiling so "visibly turning
+  // grey/moldy" is actually visible, not just technically present.
+  ctx.globalAlpha = Math.min(1, rotLevel) * 0.8;
+  ctx.fillStyle = '#3d4a30';
+  [
+    [-0.3, -0.2, 0.42],
+    [0.35, 0.1, 0.38],
+    [-0.05, 0.35, 0.33],
+    [0.15, -0.35, 0.3],
+  ].forEach(([dx, dy, s]) => {
+    ctx.beginPath();
+    ctx.arc(x + dx * size, y + dy * size, size * s, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
 }
 
 // A few small jagged yellow zigzags radiating from the body — cheap

@@ -43,6 +43,11 @@ function loadGameContext() {
       isBossRound, getBossForRound, getUnlockedEnemyTypes, getRoundScaling,
       getTotalWaveSize,
       generateWave, spawnWave, updateEnemies, getLastLeakedEnemies, eatRandomEligibleEnemy,
+      // Alchemy's "Alternating Paths" mode (new feature, relayed from the
+      // peer session): lets a test force/clear the round's forced spawn
+      // edge/point directly and then confirm createEnemyInstance (via
+      // spawnSingleEnemy/spawnWave) actually honors it.
+      setForcedSpawnEdge,
       findNearestEnemyInRange, damageEnemy, applyBurn, applySlow, applyFreeze, getEnemiesInRadius,
       // Banana Plant follow-up (relayed from the peer session): lets a
       // test drive the actual root/armor-shred/pollen-cloud mechanics
@@ -244,6 +249,13 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // pattern used everywhere else in this file.
       drawEnemyShape,
       uiBeginFrame, uiRegisterRegion, uiHitTest, uiWrapText,
+      // Alchemy's own renderAlchemySelect() test coverage needs to confirm
+      // exactly which regions got registered (one per ALCHEMY_MODE_ORDER
+      // entry, each carrying its own modeKey) without having to
+      // re-derive every card's own dynamically-wrapped pixel layout just
+      // to hit-test it — a direct read of the current frame's region list
+      // is simpler and exactly as real (uiHitTest reads this same array).
+      getUiRegions: () => uiRegions,
       // General button-polish pass + per-path upgrade-tier theming (direct
       // follow-up request, relayed from the peer session) — lets tests
       // call the actual draw code directly (uiDrawButton/uiButtonBevel/
@@ -296,6 +308,27 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       getGameState: () => gameState,
       getCurrentMode: () => currentMode,
       applyModeToWaveComposition,
+      // Alchemy (new secret main-menu feature, relayed from the peer
+      // session): 3 modifier modes (ALCHEMY_MODE_ORDER), each its own
+      // GAME_MODES entry above. selectedAlchemyModeKey/startNextRound/
+      // beginAlchemyRound/applyAlternatingPathsForRound let a test drive
+      // the pending-mode hand-off and the once-per-round hooks directly;
+      // the rest are Rotting's own mechanism (touchTowerRot/
+      // applyRotDecay/the 3 tuning constants) and Pure Chaos's own
+      // (the modifier pool, the current roll, and a way to force a
+      // specific roll deterministically rather than fighting the shared
+      // seeded random()).
+      ALCHEMY_MODE_ORDER,
+      getSelectedAlchemyModeKey: () => selectedAlchemyModeKey,
+      setSelectedAlchemyModeKey: (value) => { selectedAlchemyModeKey = value; },
+      startNextRound, beginAlchemyRound, applyAlternatingPathsForRound,
+      touchTowerRot, applyRotDecay,
+      ROT_GRACE_ROUNDS, ROT_DECAY_PER_ROUND, ROT_MAX_DECAY, CLEANSE_COST,
+      PURE_CHAOS_MODIFIERS,
+      getPureChaosModifier: () => pureChaosModifier,
+      setPureChaosModifier: (value) => { pureChaosModifier = value; },
+      rollPureChaosModifier,
+      renderAlchemySelect, drawTownAlchemyCauldron,
       getAllSpawnableEnemyKeys, getSpawnEntryForEnemyKey, spawnSingleEnemy,
       getDefeatedEnemyKeys: () => [...defeatedEnemyKeys],
       recordDefeatedEnemy,

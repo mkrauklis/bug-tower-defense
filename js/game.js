@@ -215,7 +215,95 @@ const GAME_MODES = {
     horde: false,
     adventureRoundCap: 50,
   },
+  // Alchemy (new secret main-menu feature, relayed from the peer session):
+  // "a new entry called 'Alchemy' — a secret/hidden game-mode select
+  // screen: clicking it shows a short list of unusual modifier modes the
+  // player can pick before starting a run." The user only gave 3 names;
+  // everything else below is this assistant's own read on each,
+  // deliberately flagged back rather than silently assumed. All 3 are
+  // picked on their own secret screen (renderAlchemySelect()) and then
+  // played on any normal biome map, same "pick a map, modifier already
+  // chosen" flow a World Map/Signpost run would otherwise reach
+  // modeSelect for — see ALCHEMY_MODE_ORDER and selectedAlchemyModeKey's
+  // own comments. Deliberately left out of MENU_MODE_ORDER, same
+  // "reachable only through its own dedicated entry point" treatment
+  // adventure/blizzard above already get.
+  alternatingPaths: {
+    name: 'Alternating Paths',
+    description:
+      'Every round, enemies enter from a different point and route themselves differently around the terrain. No committing your whole defense to just one lane.',
+    healthMultiplier: 1,
+    speedMultiplier: 1,
+    bountyMultiplier: 1,
+    sandbox: false,
+    horde: false,
+    // Judgment call (flagged back): every built-in map is openField: true
+    // as of the Caves conversion — enemies no longer walk a fixed,
+    // hand-authored MAP_PATHS waypoint list at all; each one gets its own
+    // route computed fresh at spawn time by buildOpenFieldRoute() (map.js,
+    // a grid+BFS pathfind from its own spawn point to the goal, threaded
+    // around that map's obstacles). So "enemies switch which route they
+    // take" is implemented against THAT system instead of the older,
+    // now-effectively-dead MAP_PATHS/pathIndex one (see
+    // createEnemyInstance()'s own comment in enemies.js): every round,
+    // ALL of that round's spawns are forced onto the same spawn edge (on
+    // a map with more than one, e.g. Whirlpool) and the same end of it
+    // (every map) — alternating both each round — instead of each enemy
+    // independently rolling its own edge/point. A different entry point
+    // feeds a genuinely different BFS route around the map's own
+    // obstacles, without this needing any new pathing code of its own —
+    // see setForcedSpawnEdge() (enemies.js) and
+    // applyAlternatingPathsForRound() (below) for the mechanism.
+    alternatingPaths: true,
+  },
+  rotting: {
+    name: 'Rotting',
+    description:
+      'Towers decay the longer they go untouched — upgrade or Cleanse one periodically to keep it in fighting shape.',
+    healthMultiplier: 1,
+    speedMultiplier: 1,
+    bountyMultiplier: 1,
+    sandbox: false,
+    horde: false,
+    // Judgment call (flagged back): "decay pressure... some cheap
+    // refresh/cleanse action to reset a tower's rot timer" read on as a
+    // round-based idle clock (not real time, since a player might pause
+    // to think — rounds are the game's own existing unit of pacing
+    // everywhere else) rather than mutating tower.stats permanently. See
+    // touchTowerRot()/applyRotDecay() (below) for the mechanism: a
+    // tower's damage/range decay toward a floor the longer it goes
+    // without being placed/upgraded/Cleansed, visually dulling to a
+    // moldy grey-green (drawRotOverlay(), towers.js) as it does.
+    rotting: true,
+  },
+  pureChaos: {
+    name: 'Pure Chaos',
+    description: 'A random modifier rolls fresh every round — anything from a free round of towers to doubled enemy speed.',
+    healthMultiplier: 1,
+    speedMultiplier: 1,
+    bountyMultiplier: 1,
+    sandbox: false,
+    horde: false,
+    // Judgment call (flagged back): the exact modifier pool
+    // (PURE_CHAOS_MODIFIERS, below) is this assistant's own pick of "an
+    // anything-goes roguelite-modifier mode" — reusing the 3 numeric
+    // levers every other mode already has (health/speed/bounty
+    // multipliers) plus one new one (tower cost), rather than one-off
+    // scripted events (e.g. "all towers free this round" literally is
+    // just costMultiplier: 0), so it rides the exact same choke points
+    // (applyModeToWaveComposition, getShopItemCost, the bounty payout
+    // line) instead of a parallel effects system.
+    pureChaos: true,
+  },
 };
+
+// Alchemy's own secret mode-select screen (renderAlchemySelect()) lists
+// exactly these 3, in this order — same "explicit order list, not every
+// GAME_MODES key" convention MENU_MODE_ORDER already uses for the
+// ordinary mode-select screen, and for the same reason: adventure/
+// blizzard live in GAME_MODES too but must never show up on ANY mode
+// list automatically.
+const ALCHEMY_MODE_ORDER = ['alternatingPaths', 'rotting', 'pureChaos'];
 
 // Every placed tower lives here, including the first one bought — there's
 // no special "demo" tower anymore. The Upgrades panel always follows
@@ -297,6 +385,13 @@ const SHOP_ITEMS = [
 ];
 
 function getShopItemCost(item) {
+  // Pure Chaos (Alchemy): the only one of its 3 rolled modifiers that
+  // changes a cost rather than a combat number — see PURE_CHAOS_MODIFIERS'
+  // own comment. Every other mode's costMultiplier is implicitly 1 (there's
+  // nothing to read outside Pure Chaos), so this is a no-op everywhere else.
+  if (currentMode && currentMode.pureChaos && pureChaosModifier) {
+    return Math.max(0, Math.round(item.cost * pureChaosModifier.costMultiplier));
+  }
   return item.cost;
 }
 
@@ -450,6 +545,17 @@ let mouseY = null;
 // followed by picking a mode again defaults back to the same map — see
 // renderMapSelect) until a different map is explicitly chosen.
 let selectedMap = MAP_TYPES.deepForest;
+
+// Alchemy (new secret main-menu feature, relayed from the peer session):
+// which of the 3 modifier modes (see ALCHEMY_MODE_ORDER/GAME_MODES below)
+// was picked on the secret 'alchemy' screen, carried through the ordinary
+// map-select carousel exactly like selectedMap above — set when a card on
+// renderAlchemySelect() is clicked, read (and cleared) the moment a map is
+// then picked (see the 'mapselect:' handler in activateRegion()), which
+// skips the normal 'modeSelect' screen entirely and starts the game
+// directly in this mode. null whenever the player reached mapSelect via
+// the ordinary Signpost/World Map routes instead.
+let selectedAlchemyModeKey = null;
 
 // Which enemy types (ENEMY_TYPES/BOSS_TYPES keys) the player has ever
 // killed at least once in a real (non-Sandbox) game — persisted across
@@ -787,17 +893,153 @@ function listAllMaps() {
   return MAP_TYPE_ORDER.map((key) => MAP_TYPES[key]);
 }
 
+// Pure Chaos (Alchemy): the pool a fresh modifier is rolled from at the
+// start of every round (see rollPureChaosModifier()/beginAlchemyRound()
+// below) — this assistant's own pick of "an anything-goes roguelite-
+// modifier mode," reusing the 3 numeric levers every other mode already
+// has (health/speed/bounty multipliers, read at the exact same choke
+// points — applyModeToWaveComposition/the bounty payout line in update())
+// plus one new one (costMultiplier, read by getShopItemCost) rather than
+// one-off scripted events; "all towers free this round" is simply
+// costMultiplier: 0, not a special case. `label` is shown in the Wave
+// panel (renderWaveSection) for the whole round it's active, so the
+// player always knows what's currently in effect.
+const PURE_CHAOS_MODIFIERS = [
+  { key: 'freeTowers', label: 'Chaos: towers are free this round!', healthMultiplier: 1, speedMultiplier: 1, bountyMultiplier: 1, costMultiplier: 0 },
+  { key: 'halfCost', label: 'Chaos: towers cost half this round!', healthMultiplier: 1, speedMultiplier: 1, bountyMultiplier: 1, costMultiplier: 0.5 },
+  { key: 'doubleSpeed', label: 'Chaos: enemies move 2x speed this round!', healthMultiplier: 1, speedMultiplier: 2, bountyMultiplier: 1, costMultiplier: 1 },
+  { key: 'doubleHealth', label: 'Chaos: enemies have 2x health this round!', healthMultiplier: 2, speedMultiplier: 1, bountyMultiplier: 1, costMultiplier: 1 },
+  { key: 'halfHealth', label: 'Chaos: enemies have half health this round!', healthMultiplier: 0.5, speedMultiplier: 1, bountyMultiplier: 1, costMultiplier: 1 },
+  { key: 'tripleBounty', label: 'Chaos: triple bounty this round!', healthMultiplier: 1, speedMultiplier: 1, bountyMultiplier: 3, costMultiplier: 1 },
+];
+
+// This round's rolled modifier (one of PURE_CHAOS_MODIFIERS, or null
+// outside Pure Chaos / before the first round rolls one) — read by
+// applyModeToWaveComposition, getShopItemCost, update()'s own bounty
+// payout line, and renderWaveSection's own status line.
+let pureChaosModifier = null;
+
+function rollPureChaosModifier() {
+  pureChaosModifier = PURE_CHAOS_MODIFIERS[Math.floor(random() * PURE_CHAOS_MODIFIERS.length)];
+}
+
+// Rotting (Alchemy): a tower's damage/range decay toward a floor the
+// longer it goes without being placed/upgraded/Cleansed — see
+// touchTowerRot()/applyRotDecay() below. Grace period first (no decay at
+// all for the first few idle rounds, so a perfectly good early build
+// isn't punished for not being touched every single round), then a flat
+// per-round step up to a cap — a rotted tower is weakened, never made
+// useless, so it's always still worth Cleansing/upgrading rather than
+// just selling.
+const ROT_GRACE_ROUNDS = 4;
+const ROT_DECAY_PER_ROUND = 0.08;
+const ROT_MAX_DECAY = 0.6;
+// Flat price for the Cleanse button in the Selected Tower panel — cheap
+// on purpose ("some cheap refresh/cleanse action," the request's own
+// words), deliberately not scaled to the tower's own cost the way a real
+// upgrade tier is, since its only job is resetting the clock, not adding
+// power.
+const CLEANSE_COST = 15;
+
+// Un-rots a tower back to its last clean (pre-decay) stats, if currently
+// rotted, and resets its idle clock to the current round — shared by
+// tower placement (handleCanvasTap), a successful upgrade purchase, and
+// the Cleanse button, so all 3 "I touched this tower" moments can't drift
+// apart on what resetting the clock actually does. A harmless no-op
+// outside Rotting mode (rotBaseStats stays null, rotLevel stays 0), so it
+// needs no mode check at any of its call sites.
+function touchTowerRot(tower) {
+  if (tower.rotBaseStats) {
+    tower.stats.damage = tower.rotBaseStats.damage;
+    tower.stats.range = tower.rotBaseStats.range;
+    tower.rotBaseStats = null;
+  }
+  tower.rotLevel = 0;
+  tower.lastTouchedRound = round;
+}
+
+// Called once per round (Rotting mode only, see beginAlchemyRound()
+// below) to age every placed tower. `rotBaseStats` is snapshotted exactly
+// once, the moment a tower first crosses the grace period — its own last
+// CLEAN damage/range, not whatever the stats currently read — so decay is
+// always computed as a fraction of that one fixed baseline (never
+// compounding round over round) and touchTowerRot() above always has an
+// exact, undistorted value to restore.
+function applyRotDecay() {
+  towers.forEach((tower) => {
+    const idleRounds = round - tower.lastTouchedRound;
+    const decay = Math.min(ROT_MAX_DECAY, Math.max(0, idleRounds - ROT_GRACE_ROUNDS) * ROT_DECAY_PER_ROUND);
+    if (decay <= 0) {
+      tower.rotLevel = 0;
+      return;
+    }
+    if (!tower.rotBaseStats) {
+      tower.rotBaseStats = { damage: tower.stats.damage, range: tower.stats.range };
+    }
+    tower.stats.damage = tower.rotBaseStats.damage * (1 - decay);
+    tower.stats.range = tower.rotBaseStats.range * (1 - decay);
+    tower.rotLevel = decay / ROT_MAX_DECAY;
+  });
+}
+
 // Applies the current mode's health/speed multipliers to a wave composition
 // generated by enemies.js's generateWave() — kept entirely in game.js so
 // enemies.js itself stays mode-agnostic (it only knows about rounds/health
 // scaling, not game modes). Bosses go through the exact same map() as
 // regular entries; nothing in the brief exempted them.
+//
+// Pure Chaos (Alchemy) follow-up: layers that round's own rolled
+// health/speed multiplier on top of currentMode's own (1 outside Pure
+// Chaos, or whenever nothing's been rolled yet) — same combined-multiplier
+// shape, just two factors instead of one, so every mode keeps reading as
+// "the current mode's numbers," Pure Chaos included.
 function applyModeToWaveComposition(composition) {
+  const chaos = currentMode.pureChaos && pureChaosModifier ? pureChaosModifier : null;
+  const healthMultiplier = currentMode.healthMultiplier * (chaos ? chaos.healthMultiplier : 1);
+  const speedMultiplier = currentMode.speedMultiplier * (chaos ? chaos.speedMultiplier : 1);
   return composition.map((entry) => ({
     ...entry,
-    health: Math.max(1, Math.round(entry.health * currentMode.healthMultiplier)),
-    speedMultiplier: entry.speedMultiplier * currentMode.speedMultiplier,
+    health: Math.max(1, Math.round(entry.health * healthMultiplier)),
+    speedMultiplier: entry.speedMultiplier * speedMultiplier,
   }));
+}
+
+// Alchemy's "Alternating Paths" mode: forces every spawn in the round
+// about to start from the same spawn edge (alternating which one, on a
+// map with more than one) and the same end of it (alternating every
+// round, 12%/88% along it rather than a true 0/1 extreme so the forced
+// point still sits comfortably inside the edge, never right on its own
+// corner), instead of each enemy independently rolling its own edge/point
+// — see setForcedSpawnEdge()/createEnemyInstance() (enemies.js). A no-op
+// (forces nothing, falls back to the original per-enemy roll) outside
+// that mode — see GAME_MODES.alternatingPaths' own comment for why this,
+// not the older MAP_PATHS/pathIndex system, is the real mechanism now
+// that every built-in map is open-field.
+function applyAlternatingPathsForRound() {
+  if (currentMode.alternatingPaths) {
+    const edgeIndex = round % MAP_SPAWN_EDGES.length;
+    const side = round % 2 === 0 ? 0.12 : 0.88;
+    setForcedSpawnEdge(edgeIndex, side);
+  } else {
+    setForcedSpawnEdge(null, null);
+  }
+}
+
+// Shared round-start hook for all 3 Alchemy modes — called once per round,
+// right before that round's wave composition is generated, by both
+// startGame()'s own round-1 hand-off and startNextRound() below, so the
+// 3 mechanics can't drift apart between "the first round" and "every round
+// after." Each mode's own flag gates its own piece; a run in any other
+// mode (including Sandbox/Horde, which never call this at all — see their
+// own branches in startGame()) touches none of this.
+function beginAlchemyRound() {
+  applyAlternatingPathsForRound();
+  if (currentMode.rotting) applyRotDecay();
+  if (currentMode.pureChaos) {
+    rollPureChaosModifier();
+  } else {
+    pureChaosModifier = null;
+  }
 }
 
 // Resets every piece of run state and starts a fresh game in the chosen
@@ -829,6 +1071,13 @@ function startGame(modeKey) {
   money = STARTING_MONEY;
   playerHealth = PLAYER_STARTING_HEALTH;
   wildlife = createWildlifeSwarm(getActiveMap());
+  // Alchemy state, reset unconditionally — defensive against a leftover
+  // forced spawn edge/rolled modifier surviving from a PREVIOUS run into a
+  // fresh one in a completely different (non-Alchemy) mode, since
+  // Sandbox/Horde below never call beginAlchemyRound() at all to
+  // naturally clear it.
+  setForcedSpawnEdge(null, null);
+  pureChaosModifier = null;
 
   if (currentMode.sandbox) {
     currentWave = [];
@@ -837,6 +1086,7 @@ function startGame(modeKey) {
     spawnWave([]); // same "clear activeEnemies" starting point as every other mode
     startHordeBatch();
   } else {
+    beginAlchemyRound();
     currentWave = applyModeToWaveComposition(generateWave(round));
     spawnWave(currentWave);
   }
@@ -2094,7 +2344,11 @@ function update(deltaSeconds) {
   const killedEnemies = updateEnemies(deltaSeconds);
   if (killedEnemies.length > 0) {
     const totalBounty = killedEnemies.reduce((sum, enemy) => sum + enemy.bounty, 0);
-    money += Math.round(totalBounty * currentMode.bountyMultiplier);
+    // Pure Chaos (Alchemy) follow-up: layers that round's own rolled
+    // bounty multiplier on top of currentMode's own, same combined-factor
+    // shape applyModeToWaveComposition's own health/speed already use.
+    const chaosBountyMultiplier = currentMode.pureChaos && pureChaosModifier ? pureChaosModifier.bountyMultiplier : 1;
+    money += Math.round(totalBounty * currentMode.bountyMultiplier * chaosBountyMultiplier);
     // No DOM to refresh any more — the panel is redrawn from current state
     // every render() frame anyway (see renderUI()), so a kill just needs to
     // update `money` and the next frame picks it up for free.
@@ -2277,6 +2531,7 @@ function render() {
     else if (gameState === 'blizzardSplash') renderBlizzardSplash(ctx);
     else if (gameState === 'barksShop') renderBarksShop(ctx);
     else if (gameState === 'worldMap') renderWorldMap(ctx);
+    else if (gameState === 'alchemy') renderAlchemySelect(ctx);
     else renderGameOver(ctx);
     return;
   }
@@ -2819,6 +3074,16 @@ function renderSelectedTowerSection(ctx, x, width, startY) {
     if (isFertilizerActive(selectedTower)) {
       lines.push(`Fertilizer: +25% speed, ${selectedTower.fertilizerExpiresAtRound - round} round(s) left`);
     }
+    // Alchemy's "Rotting" mode only — shows how decayed this tower
+    // currently is, so the Cleanse button below reads as responding to
+    // something visible rather than appearing out of nowhere.
+    if (currentMode && currentMode.rotting) {
+      lines.push(
+        selectedTower.rotLevel > 0
+          ? `Rot: ${Math.round(selectedTower.rotLevel * 100)}% decayed`
+          : 'Rot: fresh'
+      );
+    }
     y = uiDrawTextLines(ctx, lines, x, y, 14, '#ccc', '12px sans-serif') + 8;
   }
 
@@ -2857,6 +3122,25 @@ function renderSelectedTowerSection(ctx, x, width, startY) {
     });
     uiRegisterRegion('sell-tower', x, y, width, 28, { refund });
     y += 36;
+
+    // Alchemy's "Rotting" mode only — "some cheap refresh/cleanse action
+    // to reset a tower's rot timer," the request's own words. Always
+    // shown (not just once a tower's actually rotted) so it can also be
+    // used proactively to bank a few idle rounds before stepping away.
+    if (currentMode && currentMode.rotting) {
+      const affordableCleanse = canAfford(CLEANSE_COST);
+      uiDrawButton(ctx, {
+        x,
+        y,
+        w: width,
+        h: 28,
+        label: `Cleanse ($${CLEANSE_COST})`,
+        state: affordableCleanse ? 'default' : 'disabled',
+        hovered: Boolean(hoverRegion) && hoverRegion.id === 'cleanse-tower',
+      });
+      uiRegisterRegion('cleanse-tower', x, y, width, 28, {});
+      y += 36;
+    }
   }
 
   return y;
@@ -3077,6 +3361,13 @@ function renderWaveSection(ctx, x, width, startY) {
   // part needed no change. `round` itself isn't enemy info, so it stays.
   ctx.font = '12px sans-serif';
   y = uiDrawTextLines(ctx, [`Round: ${round}`], x, y, 14, '#ccc', '12px sans-serif') + 10;
+
+  // Alchemy's "Pure Chaos" mode only — shows which of PURE_CHAOS_MODIFIERS
+  // is active for the round currently in progress, so its effect never
+  // reads as a mystery once it's actually rolled.
+  if (currentMode && currentMode.pureChaos && pureChaosModifier) {
+    y = uiDrawTextLines(ctx, [pureChaosModifier.label], x, y, 14, '#ff6e14', '12px sans-serif') + 6;
+  }
 
   // Horde Mode has no discrete round to wait at — no Next Round button (it
   // can never be "pressed," enemies just keep coming) and no Auto-Continue
@@ -3317,7 +3608,7 @@ function renderSandboxSpawnSection(ctx, x, width, startY) {
 // 'hollowSplash' (see renderHollowSplash below) joins this set too — the
 // Hollow Event's own title/cover screen, shown between clicking
 // "Adventures" on the main menu and the run itself actually starting.
-const MENU_STATES = new Set(['menu', 'mapSelect', 'modeSelect', 'gameOver', 'stageComplete', 'eventSelect', 'hollowSplash', 'blizzardSplash', 'barksShop', 'worldMap']);
+const MENU_STATES = new Set(['menu', 'mapSelect', 'modeSelect', 'gameOver', 'stageComplete', 'eventSelect', 'hollowSplash', 'blizzardSplash', 'barksShop', 'worldMap', 'alchemy']);
 const MENU_MODE_ORDER = ['medium', 'horde', 'sandbox'];
 
 // `skipBackground` lets renderMenu() paint its own forest-trail backdrop
@@ -3722,6 +4013,82 @@ function drawTownPropLabel(ctx, x, y, label) {
   ctx.fillText(label, x, y);
 }
 
+// Alchemy cauldron ('start:alchemy', NEW id — new secret main-menu
+// feature, relayed from the peer session): "a new entry called 'Alchemy'
+// ... a secret/hidden game-mode select screen." Judgment call (flagged
+// back): tucked into its own dim corner of the Town scene, deliberately
+// WITHOUT drawTownPropLabel's usual name-underneath treatment every other
+// prop gets below — its name only shows up in the hover tooltip (see
+// getTooltipLines()'s own 'start:alchemy' entry), so a player has to
+// actually notice and hover/click it to discover what it is, rather than
+// it reading as a 5th ordinary menu button. No unlock condition gates it
+// (nothing in the request implied one, and Barks Shop items already cover
+// "things you have to earn") — it's always clickable, just not
+// advertised.
+function drawTownAlchemyCauldron(ctx, x, groundY, time) {
+  const potWidth = 46;
+  const potHeight = 30;
+  const potY = groundY - potHeight;
+
+  const glowPulse = 0.5 + 0.5 * Math.sin(time * 1.6);
+  ctx.save();
+  ctx.globalAlpha = 0.35 + glowPulse * 0.25;
+  ctx.fillStyle = '#7e57c2';
+  ctx.beginPath();
+  ctx.ellipse(x, groundY - 4, potWidth * 0.75, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = '#2b2b30';
+  ctx.beginPath();
+  ctx.moveTo(x - potWidth / 2, potY);
+  ctx.lineTo(x + potWidth / 2, potY);
+  ctx.lineTo(x + potWidth / 2 - 6, potY + potHeight);
+  ctx.lineTo(x - potWidth / 2 + 6, potY + potHeight);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#1a1a1e';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  [-1, 0, 1].forEach((i) => {
+    ctx.strokeStyle = '#1a1a1e';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x + i * (potWidth / 3), potY + potHeight - 2);
+    ctx.lineTo(x + i * (potWidth / 2.4), groundY);
+    ctx.stroke();
+  });
+
+  ctx.fillStyle = '#3d3d44';
+  ctx.beginPath();
+  ctx.ellipse(x, potY, potWidth / 2, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // The bubbling brew itself — a small glowing disc at the rim, its hue
+  // slowly cycling, standing in for "something unusual is brewing here."
+  const hue = (time * 30) % 360;
+  ctx.fillStyle = `hsl(${hue}, 70%, 55%)`;
+  ctx.beginPath();
+  ctx.ellipse(x, potY, potWidth / 2 - 5, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3 slow-rising, fading vapor wisps above the brew.
+  for (let i = 0; i < 3; i += 1) {
+    const phase = (time * 0.4 + i / 3) % 1;
+    const wx = x + Math.sin(time * 1.1 + i * 2) * 6;
+    const wy = potY - phase * 42;
+    const wr = 4 + phase * 5;
+    ctx.save();
+    ctx.globalAlpha = (1 - phase) * 0.6;
+    ctx.fillStyle = 'rgba(190, 150, 230, 1)';
+    ctx.beginPath();
+    ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 // Shop stall ('start:barksShop', unchanged id): a striped-awning market
 // stall standing in for the old "Barks Shop" button.
 function drawTownShopStall(ctx, x, groundY) {
@@ -4014,6 +4381,15 @@ function renderMenu(ctx) {
   if (hovered('start:play')) drawTownHoverGlow(ctx, signpostX - 45, groundY - 112, 90, 112, '#8bc34a');
   drawTownSignpost(ctx, signpostX, groundY);
   uiRegisterRegion('start:play', signpostX - 45, groundY - 112, 90, 112, {});
+
+  // Alchemy cauldron (new secret feature, relayed from the peer session):
+  // tucked into the scene's own far corner, away from the other 4 props'
+  // central cluster — see drawTownAlchemyCauldron()'s own comment for why
+  // it deliberately gets no drawTownPropLabel underneath it.
+  const alchemyX = logicalWidth * 0.08;
+  if (hovered('start:alchemy')) drawTownHoverGlow(ctx, alchemyX - 38, groundY - 72, 76, 72, '#b388ff');
+  drawTownAlchemyCauldron(ctx, alchemyX, groundY, menuGlowTime);
+  uiRegisterRegion('start:alchemy', alchemyX - 38, groundY - 72, 76, 72, {});
 
   drawMenuTooltip(ctx);
 }
@@ -5222,7 +5598,17 @@ let mapCarouselIndex = 0;
 
 function renderMapSelect(ctx) {
   uiBeginFrame();
-  drawMenuTitle(ctx, 'Choose a Map', 'Browse with the arrows, click the map to continue');
+  // Alchemy follow-up: when this screen was reached with a modifier
+  // already picked (see selectedAlchemyModeKey's own comment), the
+  // subtitle says so — picking a map here is about to start the run
+  // directly, not hand off to a separate mode-select screen.
+  drawMenuTitle(
+    ctx,
+    'Choose a Map',
+    selectedAlchemyModeKey
+      ? `Picking a biome for ${GAME_MODES[selectedAlchemyModeKey].name}`
+      : 'Browse with the arrows, click the map to continue'
+  );
 
   const maps = listAllMaps();
   // Clamped (not just wrapped) defensively in case the list ever shrinks
@@ -5372,6 +5758,83 @@ function renderModeSelect(ctx) {
     hovered: Boolean(hoverRegion) && hoverRegion.id === 'mode:back',
   });
   uiRegisterRegion('mode:back', logicalWidth / 2 - backWidth / 2, backY, backWidth, 32, {});
+
+  drawMenuTooltip(ctx);
+}
+
+// Alchemy's own secret mode-select screen (gameState === 'alchemy', new
+// feature, relayed from the peer session) — same card-list construction
+// renderModeSelect() above already uses, just over its own mysterious
+// starry-void backdrop (drawHollowSplashStars, reused exactly as-is —
+// same "reuse over duplication" idea already applied elsewhere, e.g. the
+// Event Map's own boss-silhouette decor) and a purple accent instead of
+// green, so the secret screen reads as visually distinct from the
+// ordinary mode-select it otherwise structurally mirrors. Picking a card
+// doesn't start a game directly — it stashes the choice in
+// selectedAlchemyModeKey and sends the player to the ordinary map-select
+// carousel to pick a biome first (see the 'alchemy:mode:' handler and the
+// 'mapselect:' handler's own branch in activateRegion()), same "pick a
+// map, the mode's already decided" shape the World Map's own per-biome
+// pins already use.
+function renderAlchemySelect(ctx) {
+  uiBeginFrame();
+  ctx.fillStyle = '#120a1e';
+  ctx.fillRect(0, 0, logicalWidth, logicalHeight);
+  drawHollowSplashStars(ctx, logicalWidth, logicalHeight, menuGlowTime);
+  drawMenuTitle(ctx, 'Alchemy', 'Pick an unusual modifier, then a map to brew it on', true);
+
+  const buttonWidth = Math.min(420, logicalWidth - 40);
+  const minButtonHeight = 72;
+  const gap = 16;
+  const x = logicalWidth / 2 - buttonWidth / 2;
+  let y = 140;
+
+  ALCHEMY_MODE_ORDER.forEach((key) => {
+    const mode = GAME_MODES[key];
+    const regionId = `alchemy:mode:${key}`;
+    const hovered = hoverRegion && hoverRegion.id === regionId;
+
+    ctx.font = '12px sans-serif';
+    const lines = uiWrapText(ctx, mode.description, buttonWidth - 36);
+    const buttonHeight = Math.max(minButtonHeight, 36 + lines.length * 15 + 12);
+
+    uiRoundRect(ctx, x, y, buttonWidth, buttonHeight, 8);
+    ctx.fillStyle = hovered ? '#2a2038' : '#1c1528';
+    ctx.fill();
+    uiButtonBevel(ctx, x, y, buttonWidth, buttonHeight, 8);
+    if (hovered) {
+      ctx.shadowColor = 'rgba(179, 136, 255, 0.5)';
+      ctx.shadowBlur = 12;
+    }
+    ctx.strokeStyle = hovered ? '#b388ff' : '#4a3e5c';
+    ctx.lineWidth = hovered ? 2 : 1;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    ctx.fillStyle = '#f0f0f0';
+    ctx.font = 'bold 17px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(mode.name, x + 18, y + 12);
+
+    ctx.font = '12px sans-serif';
+    uiDrawTextLines(ctx, lines, x + 18, y + 36, 15, '#c7bcd6', '12px sans-serif');
+
+    uiRegisterRegion(regionId, x, y, buttonWidth, buttonHeight, { modeKey: key });
+    y += buttonHeight + gap;
+  });
+
+  const backWidth = 120;
+  const backY = y + 6;
+  uiDrawButton(ctx, {
+    x: logicalWidth / 2 - backWidth / 2,
+    y: backY,
+    w: backWidth,
+    h: 32,
+    label: '← Town',
+    hovered: Boolean(hoverRegion) && hoverRegion.id === 'alchemy:back',
+  });
+  uiRegisterRegion('alchemy:back', logicalWidth / 2 - backWidth / 2, backY, backWidth, 32, {});
 
   drawMenuTooltip(ctx);
 }
@@ -5855,6 +6318,10 @@ function getTooltipLines(region) {
     return [`Sell this tower for $${region.data.refund}`, `(${Math.round(SELL_REFUND_RATE * 100)}% of what was spent on it)`];
   }
 
+  if (region.id === 'cleanse-tower') {
+    return ['Resets this tower’s rot clock to fresh.', 'Restores any decayed damage/range.'];
+  }
+
   if (region.id === 'menu-return') return ['Back to the main menu.'];
 
   if (region.id.startsWith('spawn:')) {
@@ -5867,8 +6334,14 @@ function getTooltipLines(region) {
     return [mode.name, ...uiWrapText(ctx, mode.description, 260)];
   }
 
+  if (region.id.startsWith('alchemy:mode:')) {
+    const mode = GAME_MODES[region.data.modeKey];
+    return [mode.name, ...uiWrapText(ctx, mode.description, 260)];
+  }
+  if (region.id === 'alchemy:back') return ['Back to town.'];
+
   if (region.id.startsWith('mapselect:')) {
-    if (region.id === 'mapselect:back') return ['Back to the main menu.'];
+    if (region.id === 'mapselect:back') return [selectedAlchemyModeKey ? 'Back to Alchemy.' : 'Back to the main menu.'];
     if (region.id === 'mapselect:prev') return ['Previous map.'];
     if (region.id === 'mapselect:next') return ['Next map.'];
     const map = region.data.map;
@@ -5876,6 +6349,7 @@ function getTooltipLines(region) {
   }
 
   if (region.id === 'start:play') return ['Pick a map, then a mode.', 'Every mode, including Sandbox and Horde.'];
+  if (region.id === 'start:alchemy') return ['???'];
   if (region.id === 'start:adventure') return ['Browse the special event stages.'];
   if (region.id === 'eventselect:hollow') return ['A single run to round 50 — The Hollow Crow awaits.'];
   if (region.id === 'eventselect:blizzard') return ['A single run to round 50 — the Woolly Mammoth awaits.'];
@@ -6004,6 +6478,13 @@ function activateRegion(region) {
       }
     }
 
+    // Alchemy's "Rotting" mode: un-rot BEFORE the upgrade's own effects
+    // apply, so a damageMultiplier etc. lands on this tower's clean
+    // baseline stats rather than its currently-decayed ones — the new,
+    // post-upgrade numbers become the new clean baseline. A harmless
+    // no-op outside Rotting mode (touchTowerRot() needs no mode check of
+    // its own — see its own comment).
+    touchTowerRot(selectedTower);
     if (purchaseUpgrade(selectedTower, pathIndex)) {
       money -= upgrade.cost;
       selectedTower.moneySpent += upgrade.cost;
@@ -6017,6 +6498,14 @@ function activateRegion(region) {
     money += region.data.refund;
     towers = towers.filter((tower) => tower !== selectedTower);
     selectedTower = null;
+    return;
+  }
+
+  if (region.id === 'cleanse-tower') {
+    if (!selectedTower) return;
+    if (!canAfford(CLEANSE_COST)) return;
+    money -= CLEANSE_COST;
+    touchTowerRot(selectedTower);
     return;
   }
 
@@ -6052,6 +6541,23 @@ function activateRegion(region) {
   }
 
   if (region.id === 'start:play') {
+    gameState = 'mapSelect';
+    return;
+  }
+
+  if (region.id === 'start:alchemy') {
+    gameState = 'alchemy';
+    return;
+  }
+
+  if (region.id === 'alchemy:back') {
+    selectedAlchemyModeKey = null;
+    gameState = 'menu';
+    return;
+  }
+
+  if (region.id.startsWith('alchemy:mode:')) {
+    selectedAlchemyModeKey = region.data.modeKey;
     gameState = 'mapSelect';
     return;
   }
@@ -6152,6 +6658,12 @@ function activateRegion(region) {
 
   if (region.id.startsWith('worldmap:play:')) {
     selectedMap = region.data.map;
+    // The World Map is a 2nd, independent route into map-select — never
+    // the Alchemy one (see 'alchemy:mode:' above), so any pending Alchemy
+    // pick left over from an earlier, abandoned visit to that screen is
+    // dropped here rather than surprise-launching a modifier mode the
+    // player never confirmed through this route.
+    selectedAlchemyModeKey = null;
     gameState = 'modeSelect';
     return;
   }
@@ -6162,7 +6674,14 @@ function activateRegion(region) {
   }
 
   if (region.id === 'mapselect:back') {
-    gameState = 'menu';
+    // Mid-Alchemy-flow (a pending modifier picked, not yet consumed by a
+    // map pick below), Back returns to the Alchemy screen itself — so the
+    // player can pick a different modifier — rather than past it straight
+    // to Town, same "back returns to where this sub-flow started, not all
+    // the way out" treatment eventselect:menu/hollowsplash:menu already
+    // give their own sub-flows.
+    gameState = selectedAlchemyModeKey ? 'alchemy' : 'menu';
+    selectedAlchemyModeKey = null;
     return;
   }
   if (region.id === 'mapselect:prev') {
@@ -6175,7 +6694,18 @@ function activateRegion(region) {
   }
   if (region.id.startsWith('mapselect:')) {
     selectedMap = region.data.map;
-    gameState = 'modeSelect';
+    // Alchemy follow-up: a pending modifier pick (see 'alchemy:mode:'
+    // above) skips the ordinary 'modeSelect' screen entirely — the mode's
+    // already decided, this map click is the last thing needed to start
+    // the run. Consumed (cleared) the instant it's used, so it can't leak
+    // into a later, unrelated map pick.
+    if (selectedAlchemyModeKey) {
+      const alchemyModeKey = selectedAlchemyModeKey;
+      selectedAlchemyModeKey = null;
+      startGame(alchemyModeKey);
+    } else {
+      gameState = 'modeSelect';
+    }
     return;
   }
 
@@ -6269,6 +6799,13 @@ function handleCanvasTap(x, y) {
     tower.homeX = x;
     tower.homeY = y;
     tower.moneySpent = cost; // tracked for the Sell button's refund — see getSellRefund()
+    // Alchemy's "Rotting" mode: a freshly-placed tower starts its rot
+    // clock at the current round, not createTower()'s own default 0 —
+    // without this, a tower placed on, say, round 5 would read as
+    // already 5 rounds idle the instant it's planted. touchTowerRot()'s
+    // own baseline-restore is a no-op here (nothing to restore from yet),
+    // so this only needs the clock-reset half.
+    touchTowerRot(tower);
     towers.push(tower);
     money -= cost;
 
@@ -6421,6 +6958,7 @@ let autoContinue = false;
 // two can never drift apart on what "starting the next round" means.
 function startNextRound() {
   round += 1;
+  beginAlchemyRound();
   currentWave = applyModeToWaveComposition(generateWave(round));
   spawnWave(currentWave);
 }

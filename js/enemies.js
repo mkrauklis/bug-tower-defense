@@ -1680,9 +1680,24 @@ function createEnemyInstance(entry, spawnDelay) {
     // wave/round) shared by every open-field map; for every map besides
     // Whirlpool, MAP_SPAWN_EDGES is a 1-element array, so `% length` is
     // always 0 and behavior is identical to before this change.
-    const edge = MAP_SPAWN_EDGES[spawnEdgeRoundRobin % MAP_SPAWN_EDGES.length];
+    // Alchemy's "Alternating Paths" mode (new feature, relayed from the
+    // peer session): both forcedSpawnEdgeIndex and forcedSpawnEdgeSide
+    // are null on every other mode, so `??`-equivalent fallbacks below
+    // reduce to exactly this original round-robin-edge / random-t
+    // behavior — zero change anywhere else. When Alternating Paths IS
+    // active (set once per round, not per enemy, by game.js's
+    // applyAlternatingPathsForRound() via setForcedSpawnEdge()), every
+    // spawn in the round is forced onto the SAME edge (for a map with
+    // more than one, e.g. Whirlpool) and the SAME end of it (every map),
+    // alternating both each round instead of each enemy rolling
+    // independently — different entry point means buildOpenFieldRoute()
+    // below threads a genuinely different route around this map's own
+    // obstacles, without this file needing to know anything about paths,
+    // lanes, or game modes itself.
+    const edgeIndex = forcedSpawnEdgeIndex !== null ? forcedSpawnEdgeIndex % MAP_SPAWN_EDGES.length : spawnEdgeRoundRobin % MAP_SPAWN_EDGES.length;
+    const edge = MAP_SPAWN_EDGES[edgeIndex];
     spawnEdgeRoundRobin += 1;
-    const t = random();
+    const t = forcedSpawnEdgeSide !== null ? forcedSpawnEdgeSide : random();
     const spawnX = edge.x1 + (edge.x2 - edge.x1) * t;
     const spawnY = edge.y1 + (edge.y2 - edge.y1) * t;
     // Island/rock placement surfaces follow-up (Whirlpool/Deep Sea,
@@ -1696,16 +1711,18 @@ function createEnemyInstance(entry, spawnDelay) {
     // (identical route) everywhere else.
     path = buildOpenFieldRoute(spawnX, spawnY, MAP_GOAL.x, MAP_GOAL.y, MAP_OBSTACLES.concat(MAP_ISLANDS), entry.radius);
   } else {
-    // Multi-path maps (Savanah): each enemy independently rolls which of
-    // the map's paths it spawns onto, via the game's own seeded random()
-    // — the simplest rule that needed no extra shared state (an
-    // alternating/evenly-split rule would need a counter threaded
-    // through every spawn call site). For a single-path map this is
-    // always 0, the only option, so Marshland enemies behave exactly as
-    // before. The enemy keeps this path for its whole life — see
-    // getEnemyPath() above, read by updateEnemies()/
-    // updateZombieMovement() below instead of MAP_PATHS[pathIndex]
-    // directly.
+    // Multi-path maps: each enemy independently rolls which of the map's
+    // paths it spawns onto, via the game's own seeded random() — the
+    // simplest rule that needed no extra shared state. For a single-path
+    // map this is always 0, the only option. NOTE: every built-in map is
+    // openField: true as of the Caves conversion (see MAP_TYPES' own
+    // comments), so this branch — and MAP_PATHS/pathIndex generally — is
+    // dead code on every current map, kept only as the documented
+    // fallback a future non-open-field map could still use. Alchemy's
+    // "Alternating Paths" mode (new feature, relayed from the peer
+    // session) is therefore implemented against the open-field branch
+    // above instead (see the spawn-edge/spawn-point forcing there) — see
+    // that branch's own comment for why.
     pathIndex = Math.floor(random() * MAP_PATHS.length);
     path = MAP_PATHS[pathIndex];
   }
@@ -1816,6 +1833,24 @@ function createEnemyInstance(entry, spawnDelay) {
 // the same first edge rather than carrying an odd remainder in from
 // whatever the previous round's enemy count happened to be.
 let spawnEdgeRoundRobin = 0;
+
+// Alchemy's "Alternating Paths" mode (new feature, relayed from the peer
+// session): null for both (the default — every mode except Alternating
+// Paths) means "every enemy rolls its own edge/spawn-point independently,"
+// exactly the pre-existing open-field behavior; non-null values force
+// every open-field spawn this round onto the same edge/end-of-edge
+// instead — see createEnemyInstance() above for the read site and
+// game.js's applyAlternatingPathsForRound() for the one place these get
+// set, once per round. Deliberately NOT reset by spawnWave() the way
+// spawnEdgeRoundRobin above is — they need to stay forced across every
+// spawn call within the same round (spawnWave AND any later
+// spawnWaveAdditive-style top-up), not just the first.
+let forcedSpawnEdgeIndex = null;
+let forcedSpawnEdgeSide = null;
+function setForcedSpawnEdge(edgeIndex, side) {
+  forcedSpawnEdgeIndex = edgeIndex;
+  forcedSpawnEdgeSide = side;
+}
 
 function spawnWave(composition) {
   activeEnemies = [];
