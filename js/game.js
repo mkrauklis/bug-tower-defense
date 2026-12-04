@@ -3553,15 +3553,26 @@ function getTownBushScatter() {
 }
 
 // A simple chunky bush blob — background texture only, never clickable.
+// Winter follow-up (direct request, relayed from the peer session):
+// snow-covered now, same pale tones as the ground/falling-snow palette,
+// in place of the old plain green — with its own thin outline (the
+// ground itself has none) so a snow-capped bush still reads as a
+// distinct shape against the equally-pale snow ground behind it.
 function drawTownBush(ctx, x, y, radius) {
-  ctx.fillStyle = '#2c3a1e';
+  const snowColor = '#eef4f8';
+  ctx.fillStyle = snowColor;
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = shadeColor('#2c3a1e', -10);
+  ctx.fillStyle = shadeColor(snowColor, -10);
   ctx.beginPath();
   ctx.arc(x - radius * 0.3, y + radius * 0.15, radius * 0.7, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = shadeColor(snowColor, -22);
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.stroke();
   applyBlobShading(ctx, x, y, radius);
 }
 
@@ -3718,6 +3729,40 @@ function drawTownShopStall(ctx, x, groundY) {
   ctx.fillStyle = '#4a3420';
   ctx.fillRect(x - width / 2 - 12, awningY + 16, width + 24, 9);
 
+  // Christmas string lights (winter follow-up, direct request, relayed
+  // from the peer session): small colored bulbs draped along the
+  // awning's own trim bar, hung as one gently sagging wire — exact
+  // quadratic-bezier midpoint math (not an approximation) so each bulb
+  // actually sits on the wire it's drawn over, same "measure, don't
+  // guess" rigor the rest of this file already follows elsewhere.
+  const lightsLeftX = x - width / 2 - 12;
+  const lightsRightX = x + width / 2 + 12;
+  const lightsY = awningY + 16 + 9;
+  const lightsSag = 10;
+  ctx.strokeStyle = '#2a2a2a';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(lightsLeftX, lightsY);
+  ctx.quadraticCurveTo((lightsLeftX + lightsRightX) / 2, lightsY + lightsSag, lightsRightX, lightsY);
+  ctx.stroke();
+
+  const bulbColors = ['#ff5252', '#ffd54f', '#4fc3f7', '#69f0ae'];
+  const bulbCount = 9;
+  for (let i = 0; i < bulbCount; i += 1) {
+    const t = i / (bulbCount - 1);
+    const bx = lightsLeftX + (lightsRightX - lightsLeftX) * t; // exact on the curve — x(t) is linear for a bezier whose control point is the endpoints' own midpoint
+    const by = lightsY + 2 * lightsSag * t * (1 - t); // exact y(t) of that same quadratic bezier
+    const color = bulbColors[i % bulbColors.length];
+    ctx.fillStyle = `${color}55`;
+    ctx.beginPath();
+    ctx.arc(bx, by + 2, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(bx, by + 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   // A little coin/leaf icon on the counter face, nodding to Barks as a
   // currency without needing readable text at this scale.
   ctx.fillStyle = '#ffd54f';
@@ -3737,17 +3782,29 @@ function drawTownDockAndBoat(ctx, x, groundY, time) {
   const waterH = 64;
   const waterY = groundY - waterH * 0.4;
 
-  ctx.fillStyle = '#1c4f6b';
+  // Winter follow-up (direct request, relayed from the peer session): the
+  // dock's water now reads as frozen — an icy pale-blue/white fill in
+  // place of the old liquid dark blue, with a few straight, jagged crack
+  // lines standing in for the old circular ripple arcs (ripples read as
+  // liquid motion; cracks read as solid ice).
+  ctx.fillStyle = '#cfe8ef';
   ctx.beginPath();
   ctx.ellipse(x, waterY, waterW / 2, waterH / 2, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 3; i += 1) {
+  applyBlobShading(ctx, x, waterY, waterW / 2.4);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 1.5;
+  [
+    [-0.3, -0.1, -0.08, 0.3, 0.12, 0.05],
+    [0.05, -0.25, 0.18, 0.05, 0.08, 0.3],
+    [-0.1, 0.1, -0.25, 0.3, -0.02, -0.2],
+  ].forEach(([ax, ay, bx, by, cx2, cy2]) => {
     ctx.beginPath();
-    ctx.ellipse(x - waterW * 0.15 + i * 30, waterY + 6 + i * 8, 26, 5, 0, 0, Math.PI * 2);
+    ctx.moveTo(x + ax * waterW, waterY + ay * waterH);
+    ctx.lineTo(x + bx * waterW, waterY + by * waterH);
+    ctx.lineTo(x + cx2 * waterW, waterY + cy2 * waterH);
     ctx.stroke();
-  }
+  });
 
   ctx.fillStyle = '#6b4a2b';
   ctx.fillRect(x - 70, waterY - waterH * 0.5 - 4, 140, 14);

@@ -426,6 +426,10 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // directly rather than only inferring them through renderMenu()'s
       // own "doesn't throw" coverage.
       renderTownBackdrop, drawTownGuide, drawSafariHat, drawTownScarf, drawBlizzardSplashSnow,
+      // 2nd winter follow-up (bushes snow-covered, water frozen, shop
+      // stall string lights): lets a test call each piece's own draw
+      // function directly, same convention as the rest of this list.
+      drawTownBush, drawTownShopStall, drawTownDockAndBoat,
       getHoverRegion: () => hoverRegion,
       setHoverRegion: (region) => { hoverRegion = region; },
       getMenuGlowTime: () => menuGlowTime,

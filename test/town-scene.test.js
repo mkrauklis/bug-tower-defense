@@ -202,6 +202,127 @@ test('drawTownScarf renders without throwing, at a few sizes', () => {
   assert.doesNotThrow(() => game.drawTownScarf(ctx, 0, 0, 10));
 });
 
+// --- 2nd winter follow-up (direct request, relayed from the peer
+// session): "1. bushes should also be white/snow-covered now, not still
+// green. 2. any water visible in the scene... should look frozen — icy
+// pale-blue/white instead of liquid blue. 3. the shop stall should get
+// string Christmas lights." -----------------------------------------------
+
+test('drawTownBush is snow-colored now, not the old plain green, and still renders fine', () => {
+  const game = loadFullGameContext();
+  const fillStyles = [];
+  const ctx = new Proxy(
+    {},
+    {
+      get(obj, prop) {
+        if (prop === 'measureText') return () => ({ width: 10 });
+        return () => {};
+      },
+      set(obj, prop, value) {
+        if (prop === 'fillStyle') fillStyles.push(value);
+        return true;
+      },
+    }
+  );
+  assert.doesNotThrow(() => game.drawTownBush(ctx, 100, 100, 16));
+  assert.ok(fillStyles.includes('#eef4f8'), 'the new pale snow-cap color should actually get set as a fillStyle');
+  assert.ok(!fillStyles.includes('#2c3a1e'), 'the old plain green should be gone');
+});
+
+test("renderTownBackdrop's own bush scatter uses the new snow-covered drawTownBush, not a leftover green one", () => {
+  const game = loadFullGameContext();
+  const fillStyles = [];
+  const ctx = new Proxy(
+    {},
+    {
+      get(obj, prop) {
+        if (prop === 'measureText') return () => ({ width: 10 });
+        return () => {};
+      },
+      set(obj, prop, value) {
+        if (prop === 'fillStyle') fillStyles.push(value);
+        return true;
+      },
+    }
+  );
+  game.renderTownBackdrop(ctx);
+  assert.ok(fillStyles.includes('#eef4f8'), 'at least one bush in the real scatter should be drawn with the new snow color');
+  assert.ok(!fillStyles.includes('#2c3a1e'), 'no bush should still be drawn with the old green');
+});
+
+test("the dock's water is icy pale-blue/white now, not the old liquid dark blue, and renders fine with the boat still afloat on it", () => {
+  const game = loadFullGameContext();
+  const fillStyles = [];
+  const ctx = new Proxy(
+    {},
+    {
+      get(obj, prop) {
+        if (prop === 'measureText') return () => ({ width: 10 });
+        return () => {};
+      },
+      set(obj, prop, value) {
+        if (prop === 'fillStyle') fillStyles.push(value);
+        return true;
+      },
+    }
+  );
+  assert.doesNotThrow(() => game.drawTownDockAndBoat(ctx, 400, 300, 0));
+  assert.ok(fillStyles.includes('#cfe8ef'), 'the new icy water color should actually get set as a fillStyle');
+  assert.ok(!fillStyles.includes('#1c4f6b'), 'the old liquid dark-blue water should be gone');
+});
+
+test('the frozen water gets real ice-crack line accents, not the old circular ripple arcs', () => {
+  const game = loadFullGameContext();
+  let strokedLines = 0;
+  // Cracks are drawn as 3-point polylines (moveTo + 2 lineTos) stroked
+  // with a translucent white — the old ripples were ellipse() arcs
+  // instead, so counting lineTo calls distinguishes the new look from
+  // the old one rather than just checking "something was stroked."
+  const ctx = new Proxy(
+    {},
+    {
+      get(obj, prop) {
+        if (prop === 'measureText') return () => ({ width: 10 });
+        if (prop === 'lineTo') return () => { strokedLines += 1; };
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+  game.drawTownDockAndBoat(ctx, 400, 300, 0);
+  assert.ok(strokedLines > 0, 'should draw real crack-line segments');
+});
+
+test('the shop stall is strung with real colored Christmas lights, draped along its own awning trim', () => {
+  const game = loadFullGameContext();
+  const bulbArcs = [];
+  // Bulbs are drawn as a glow arc (radius 6) + a core arc (radius 3) per
+  // bulb — count only the small core arcs so the counter's own coin icon
+  // (radius 13) and the glow halos don't inflate the count.
+  const ctx = new Proxy(
+    {},
+    {
+      get(obj, prop) {
+        if (prop === 'measureText') return () => ({ width: 10 });
+        if (prop === 'arc') return (x, y, radius) => { if (radius === 3) bulbArcs.push({ x, y }); };
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+  assert.doesNotThrow(() => game.drawTownShopStall(ctx, 400, 300));
+  assert.ok(bulbArcs.length >= 5, 'should draw a real string of several bulbs, not just one or two');
+  // Every bulb should sit somewhere between the awning's own left/right
+  // trim edges, not off floating in open space.
+  bulbArcs.forEach((bulb) => {
+    assert.ok(bulb.x >= 400 - 170 / 2 - 12 - 1 && bulb.x <= 400 + 170 / 2 + 12 + 1);
+  });
+});
+
 test("the Guide's hat and scarf are rigged to the head: drawSunflower's own accessoryDraw hook fires inside its sway transform, not as a separately-positioned static overlay", () => {
   const game = loadFullGameContext();
   const ctx = makeNoopCtx();
