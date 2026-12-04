@@ -16,17 +16,19 @@ const { loadFullGameContext } = require('./support/loadGame');
 // ask): $25 cash cost, same as Booming Bananas; a 16px trigger radius,
 // close to Root Path's own 14px ROOT_TRIGGER_RADIUS; and ground-spike art
 // (a small dirt mound with a cluster of sharp triangular spikes).
+//
+// Direct follow-up request ("same treatment as Booming Bananas"): Thorns
+// is now ALSO gated behind its own one-time Barks Shop unlock, same shape
+// as Booming Bananas' own — see test/barks.test.js's own "Thorns' own
+// Barks Shop card" block for that gate's coverage. This file keeps
+// testing Thorns' own mechanics directly against SHOP_ITEMS/
+// handleCanvasTap (never gated), same as before that follow-up.
 
-test('Thorns is a $25 cash shop item, not gated behind any Barks unlock (unlike Booming Bananas)', () => {
+test('Thorns is a $25 cash shop item', () => {
   const game = loadFullGameContext();
   const item = game.SHOP_ITEMS.find((i) => i.typeKey === 'thorns');
   assert.ok(item, 'must actually be in the cash shop');
   assert.equal(item.cost, 25);
-
-  // getVisibleShopItems() only gates boomingBananas — thorns should show
-  // up unconditionally, same as every item besides that one.
-  const visible = game.getVisibleShopItems();
-  assert.ok(visible.some((i) => i.typeKey === 'thorns'));
 });
 
 test('placing it follows the exact same rules as placing any tower: cost, path, and overlap with other towers', () => {

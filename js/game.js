@@ -285,10 +285,14 @@ const SHOP_ITEMS = [
   { typeKey: 'boomingBananas', name: 'Booming Bananas', cost: 25 },
   // Thorns (new shop item, relayed from the peer session): a second
   // one-shot consumable placeable, same shape as Booming Bananas above —
-  // click-to-place, $25 cash, ungated (unlike Booming Bananas, no Barks
-  // Shop unlock was asked for this one). See TOWER_TYPES.thorns
-  // (towers.js) for the touch-trigger mechanic and updateThorns() below
-  // for the trigger logic.
+  // click-to-place, $25 cash. See TOWER_TYPES.thorns (towers.js) for the
+  // touch-trigger mechanic and updateThorns() below for the trigger
+  // logic. Direct follow-up request: "same treatment as Booming
+  // Bananas" — now also sold as a one-time Barks Shop unlock
+  // (BARKS_SHOP_ITEMS below); this entry/cost/behavior are completely
+  // unchanged by that, only whether it shows up as a clickable tile here
+  // is gated, by getVisibleShopItems() below, until that unlock is
+  // bought.
   { typeKey: 'thorns', name: 'Thorns', cost: 25 },
 ];
 
@@ -298,13 +302,17 @@ function getShopItemCost(item) {
 
 // Which SHOP_ITEMS entries actually show up as clickable tiles in the
 // in-run build-shop panel (see its own render loop below). Every item is
-// visible by default — Booming Bananas is the one exception, gated
-// behind its own Barks Shop unlock (see BARKS_SHOP_ITEMS' own comment on
-// this item for why: a Barks purchase here just gates whether it shows
-// up at all, not a second purchase flow). SHOP_ITEMS itself, and every
-// other lookup against it (cost, placement, tests), is untouched.
+// visible by default — Booming Bananas and Thorns are the exceptions,
+// each gated behind its own Barks Shop unlock (see BARKS_SHOP_ITEMS' own
+// comments on those items for why: a Barks purchase here just gates
+// whether an item shows up at all, not a second purchase flow). A plain
+// Set of gated typeKeys, rather than one `||` clause per item, so a 3rd
+// gated item is a one-line addition here instead of a growing boolean
+// expression. SHOP_ITEMS itself, and every other lookup against it
+// (cost, placement, tests), is untouched.
+const BARKS_GATED_SHOP_ITEM_KEYS = new Set(['boomingBananas', 'thorns']);
 function getVisibleShopItems() {
-  return SHOP_ITEMS.filter((item) => item.typeKey !== 'boomingBananas' || isBarksItemUnlocked('boomingBananas'));
+  return SHOP_ITEMS.filter((item) => !BARKS_GATED_SHOP_ITEM_KEYS.has(item.typeKey) || isBarksItemUnlocked(item.typeKey));
 }
 
 // Booming Bananas (new feature, relayed from the peer session): a one-shot
@@ -650,6 +658,19 @@ const BARKS_SHOP_ITEMS = [
     name: 'Booming Bananas',
     cost: 50,
     description: 'Unlocks Booming Bananas in the build Shop: a $25 one-shot placeable that explodes after 0.5s for 10 damage in its blast radius.',
+  },
+  // Thorns (direct follow-up request, relayed from the peer session):
+  // "same treatment as Booming Bananas" — same shape as that item's own
+  // card just above (a permanent unlock gating SHOP_ITEMS' own visibility
+  // via BARKS_GATED_SHOP_ITEM_KEYS, not a 2nd purchase flow), same 50
+  // Barks cost tier, per the request's own "consistent with whatever
+  // tier/cost you gave Booming Bananas' unlock." Thorns' own mechanics
+  // ($25 cash, one-shot 10 dmg touch trap) are completely unchanged.
+  {
+    key: 'thorns',
+    name: 'Thorns',
+    cost: 50,
+    description: 'Unlocks Thorns in the build Shop: a $25 one-shot trap that deals 10 damage to the first enemy that steps on it.',
   },
 ];
 
@@ -5442,10 +5463,25 @@ function drawBoomingBananasIcon(ctx, x, y, size) {
   ctx.restore();
 }
 
+// Thorns' own Barks Shop icon — same real-tower-art reuse as
+// drawBoomingBananasIcon just above, for the same reason (never drifts
+// from the actual placed item's own look).
+function drawThornsIcon(ctx, x, y, size) {
+  const tower = getShopPreviewTower('thorns');
+  ctx.save();
+  const scale = (size / SHOP_TILE_SIZE) * 0.8;
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.translate(-x, -y);
+  renderTower(ctx, tower, x, y, animationTime);
+  ctx.restore();
+}
+
 const BARKS_SHOP_ICONS = {
   pesticide: drawPesticideIcon,
   fertilizer: drawFertilizerIcon,
   boomingBananas: drawBoomingBananasIcon,
+  thorns: drawThornsIcon,
 };
 
 function drawBarksShopItemIcon(ctx, key, x, y, size) {

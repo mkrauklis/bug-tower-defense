@@ -626,13 +626,16 @@ test('Booming Bananas is a real Barks Shop item, same shape as Pesticide/Fertili
 test("getVisibleShopItems hides Booming Bananas' build-shop tile until its own Barks unlock is bought, then shows it", () => {
   const game = loadFullGameContext();
   assert.equal(game.getVisibleShopItems().some((i) => i.typeKey === 'boomingBananas'), false, 'locked by default');
-  // Every other item is unaffected by this gate.
-  assert.equal(game.getVisibleShopItems().length, game.SHOP_ITEMS.length - 1);
+  // Thorns is also its own, separately-gated item now (see its own test
+  // block below) — compare the relative change this one purchase causes
+  // rather than an absolute count, so this test doesn't need to know how
+  // many OTHER items happen to be Barks-gated right now.
+  const visibleBefore = game.getVisibleShopItems().length;
 
   game.setBarks(game.BARKS_SHOP_ITEMS.find((i) => i.key === 'boomingBananas').cost);
   game.purchaseBarksItem('boomingBananas');
   assert.equal(game.getVisibleShopItems().some((i) => i.typeKey === 'boomingBananas'), true);
-  assert.equal(game.getVisibleShopItems().length, game.SHOP_ITEMS.length);
+  assert.equal(game.getVisibleShopItems().length, visibleBefore + 1);
 });
 
 test("the build-shop panel's own render loop draws from getVisibleShopItems(), not raw SHOP_ITEMS, so it draws fine with the tile count changing mid-run", () => {
@@ -661,4 +664,62 @@ test("the Barks unlock gates the build-shop panel's own visibility only — the 
   game.handleCanvasTap(300, 300);
   assert.equal(game.getTowers().length, 1);
   assert.equal(game.getTowers()[0].type, 'boomingBananas');
+});
+
+// --- Thorns' own Barks Shop card (direct follow-up request) --------------
+// "Same treatment as Booming Bananas: Thorns should also be a Barks Shop
+// item... Use your judgment on the Barks unlock cost — consistent with
+// whatever tier/cost you gave Booming Bananas' unlock. Keep Thorns' own
+// mechanics... unchanged, this is just about adding the shop gate/entry
+// point." Same exact shape as the Booming Bananas block above — a
+// permanent unlock gating getVisibleShopItems(), same 50 Barks cost
+// tier — so this section mirrors that one's own tests line for line,
+// just against 'thorns'. See test/thorns.test.js for the mechanics
+// (trigger radius, damage, placement rules) themselves, all untouched.
+
+test('Thorns is a real Barks Shop item, same shape as Booming Bananas, distinct from its own $25 cash cost', () => {
+  const game = loadFullGameContext();
+  const item = game.BARKS_SHOP_ITEMS.find((i) => i.key === 'thorns');
+  assert.ok(item, 'must be a real Barks Shop entry');
+  assert.equal(item.name, 'Thorns');
+  assert.equal(typeof item.cost, 'number');
+  assert.equal(item.cost, game.BARKS_SHOP_ITEMS.find((i) => i.key === 'boomingBananas').cost, 'same Barks tier as Booming Bananas, per the request\'s own ask');
+  assert.notEqual(item.cost, game.SHOP_ITEMS.find((i) => i.typeKey === 'thorns').cost, 'a distinct Barks price, not its $25 cash cost');
+});
+
+test("getVisibleShopItems hides Thorns' build-shop tile until its own Barks unlock is bought, then shows it", () => {
+  const game = loadFullGameContext();
+  assert.equal(game.getVisibleShopItems().some((i) => i.typeKey === 'thorns'), false, 'locked by default');
+  const visibleBefore = game.getVisibleShopItems().length;
+
+  game.setBarks(game.BARKS_SHOP_ITEMS.find((i) => i.key === 'thorns').cost);
+  game.purchaseBarksItem('thorns');
+  assert.equal(game.getVisibleShopItems().some((i) => i.typeKey === 'thorns'), true);
+  assert.equal(game.getVisibleShopItems().length, visibleBefore + 1);
+});
+
+test("the Barks unlock gates Thorns' build-shop panel visibility only — the real placement API (setSelectedShopItem/handleCanvasTap) and its $25 cash cost/mechanics were never touched by this gate", () => {
+  const game = loadFullGameContext();
+  game.startGame('sandbox');
+  game.setMoney(1000);
+  // Deliberately NOT unlocked via Barks — confirms SHOP_ITEMS/placement
+  // itself has no new gate of its own; only the build-shop panel's own
+  // render loop (getVisibleShopItems) does.
+  assert.equal(game.isBarksItemUnlocked('thorns'), false);
+
+  const item = game.SHOP_ITEMS.find((i) => i.typeKey === 'thorns');
+  assert.equal(item.cost, 25, 'cash cost unchanged by this feature');
+  const moneyBefore = game.getMoney();
+  game.setSelectedShopItem(item);
+  game.handleCanvasTap(300, 300);
+  assert.equal(game.getTowers().length, 1);
+  assert.equal(game.getTowers()[0].type, 'thorns');
+  assert.equal(game.getMoney(), moneyBefore - 25);
+});
+
+test('Thorns has its own Barks Shop icon, drawing the real placed tower\'s own art, same as every other item', () => {
+  const game = loadFullGameContext();
+  const ctx = new Proxy({}, { get: () => () => {} });
+  assert.equal(typeof game.BARKS_SHOP_ICONS.thorns, 'function');
+  assert.doesNotThrow(() => game.drawBarksShopItemIcon(ctx, 'thorns', 0, 0, 48));
 });
