@@ -385,13 +385,16 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // splash screen above, plus getStageBossName since the victory
       // screen's text is now generic across both events.
       renderEventSelect,
-      // Event Map rework (2nd correction to the Events-on-the-World-Map
+      // Event Map restyle (3rd pass on the Events-on-the-World-Map
       // request, relayed from the peer session): renderEventSelect above
-      // now draws a standalone 2-zone map instead of the old 2-card list;
-      // drawEventMapZone lets a test exercise one zone's own draw code
+      // now draws a 2nd World-Map-style island (drawEventMapIsland) with
+      // its own 2-region layout table, instead of the previous dark-void
+      // 2-zone screen. drawEventMapIsland/EVENT_MAP_REGION_LAYOUT let a
+      // test exercise the island draw code and its region geometry
       // directly, same "renderX never throws" pattern used throughout
       // this file.
-      drawEventMapZone,
+      drawEventMapIsland,
+      EVENT_MAP_REGION_LAYOUT,
       drawHollowSplashStars,
       renderBlizzardSplash,
       getBlizzardSplashTime: () => blizzardSplashTime,

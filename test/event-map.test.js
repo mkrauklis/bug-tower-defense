@@ -2,22 +2,22 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadFullGameContext } = require('./support/loadGame');
 
-// Event Map screen (gameState === 'eventSelect'): 2nd correction to the
-// original "Events on the World Map" request, relayed from the peer
-// session. The original request's own flag-pin, then small-island,
-// treatments of Events both lived on the biome World Map; this correction
-// scraps that idea entirely — "The ask is NOT a pin or a small island on
-// the existing biome World Map. It's a completely separate map screen,
-// visually distinct from the biome World Map entirely, dedicated to
-// events... showing two clickable areas... using the same
-// click-a-marker-to-play pattern the biome World Map uses for its
-// regions, just as its own standalone map." See test/world-map-island.test.js
-// for the (reverted) flag-pin coverage, which is unaffected by this change
-// — the pin still just opens this same 'eventSelect' screen, now redrawn.
-// gameState/region ids ('eventselect:hollow'/'eventselect:blizzard'/
-// 'eventselect:menu') are all unchanged from the old 2-card screen — see
-// test/the-hollow-event.test.js and test/the-blizzard-event.test.js for
-// the region-activation coverage of those, which needed zero changes.
+// Event Map screen (gameState === 'eventSelect'): 3rd pass on the original
+// "Events should have its own map" request, relayed from the peer session.
+// The first 2 corrections (a flag-pin, then a small island, both living on
+// the biome World Map) were scrapped in favor of a standalone 2-zone
+// screen with its own dark-void art; THIS correction keeps the "standalone
+// screen" part but scraps that art direction too — "it should look like
+// the normal World Map — same island/landmass art style and construction
+// ... just populated with the event biomes instead of the regular ones
+// ... basically a second island map built the same way as the main one."
+// See test/world-map-island.test.js for the (reverted, unaffected) flag-pin
+// coverage and test/world-map.test.js for the biome island this one now
+// mirrors structurally. gameState/region ids
+// ('eventselect:hollow'/'eventselect:blizzard'/'eventselect:menu') are all
+// unchanged from both earlier versions — see test/the-hollow-event.test.js
+// and test/the-blizzard-event.test.js for the region-activation coverage
+// of those, which needed zero changes across any of these 3 passes.
 
 function makeNoopCtx() {
   return new Proxy(
@@ -34,7 +34,7 @@ function makeNoopCtx() {
   );
 }
 
-test('renderEventSelect renders the new map scene without throwing, with or without a hovered zone', () => {
+test('renderEventSelect renders the island map without throwing, with or without a hovered region', () => {
   const game = loadFullGameContext();
   const ctx = makeNoopCtx();
   game.activateRegion({ id: 'start:adventure' });
@@ -45,29 +45,38 @@ test('renderEventSelect renders the new map scene without throwing, with or with
   assert.doesNotThrow(() => game.renderEventSelect(ctx));
 });
 
-test('renderEventSelect registers 2 separate, non-overlapping clickable zones, hit-testable via uiHitTest — the same click-a-marker pattern the World Map uses', () => {
+test('renderEventSelect registers 2 separate, non-overlapping clickable regions, hit-testable via uiHitTest — the same click-a-marker pattern the World Map uses', () => {
   const game = loadFullGameContext();
   const ctx = makeNoopCtx();
   game.activateRegion({ id: 'start:adventure' });
   game.renderEventSelect(ctx);
 
-  const width = game.getLogicalWidth();
-  const height = game.getLogicalHeight();
-  const areaY = 110;
-  const areaHeight = height - areaY - 70;
-  const zoneCy = areaY + areaHeight * 0.5;
-  const zoneRy = areaHeight * 0.34;
-  const cardTop = Math.max(areaY + 4, zoneCy - zoneRy - 76);
-  const playY = cardTop + 32 + 13; // vertical center of the Play button
+  const areaX = 44;
+  const areaY = 108;
+  const areaWidth = game.getLogicalWidth() - areaX * 2;
+  const areaHeight = game.getLogicalHeight() - areaY - 70;
+  const cx = areaX + areaWidth / 2;
+  const cy = areaY + areaHeight / 2;
+  const islandRx = areaWidth * 0.3;
+  const islandRy = areaHeight * 0.4;
 
-  const hollowCx = 60 + (width - 120) * 0.27;
-  const blizzardCx = 60 + (width - 120) * 0.73;
+  const hollow = game.EVENT_MAP_REGION_LAYOUT.hollow;
+  const blizzard = game.EVENT_MAP_REGION_LAYOUT.blizzard;
+  const hollowSpotY = cy + hollow.fy * islandRy;
+  const blizzardSpotY = cy + blizzard.fy * islandRy;
+  const hollowCardTop = Math.max(areaY + 4, hollowSpotY - 76);
+  const blizzardCardTop = Math.max(areaY + 4, blizzardSpotY - 76);
+  const hollowPlayY = hollowCardTop + 32 + 13; // vertical center of the Play button
+  const blizzardPlayY = blizzardCardTop + 32 + 13;
 
-  assert.equal(game.uiHitTest(hollowCx, playY).id, 'eventselect:hollow');
-  assert.equal(game.uiHitTest(blizzardCx, playY).id, 'eventselect:blizzard');
+  const hollowCx = cx + hollow.fx * islandRx;
+  const blizzardCx = cx + blizzard.fx * islandRx;
+
+  assert.equal(game.uiHitTest(hollowCx, hollowPlayY).id, 'eventselect:hollow');
+  assert.equal(game.uiHitTest(blizzardCx, blizzardPlayY).id, 'eventselect:blizzard');
 });
 
-test('each Event Map zone opens its own splash screen through the real click flow, same destinations as before the rework', () => {
+test('each Event Map region opens its own splash screen through the real click flow, same destinations as before the rework', () => {
   const game = loadFullGameContext();
   game.activateRegion({ id: 'start:adventure' });
   assert.equal(game.getGameState(), 'eventSelect');
@@ -91,43 +100,37 @@ test("the dock/boat and World Map's own pin both land on the exact same Event Ma
   assert.equal(game.getGameState(), 'eventSelect');
 });
 
-test('drawEventMapZone renders a real zone without throwing and registers its own regionId at the drawn Play button', () => {
+test('drawEventMapIsland renders the real island (ocean, beach fringe, both land regions) without throwing', () => {
   const game = loadFullGameContext();
   const ctx = makeNoopCtx();
   game.uiBeginFrame();
-  assert.doesNotThrow(() =>
-    game.drawEventMapZone(ctx, {
-      cx: 200,
-      cy: 200,
-      rx: 80,
-      ry: 120,
-      areaX: 40,
-      areaY: 40,
-      fillColor: '#241b33',
-      strokeColor: '#ff6e14',
-      title: 'Test Zone',
-      subtitle: 'A test subtitle',
-      regionId: 'eventselect:hollow',
-      hovered: false,
-      drawDecor: () => {},
-    })
-  );
-  assert.equal(game.uiHitTest(200, 200 - 120 - 76 + 32 + 13).id, 'eventselect:hollow');
+  assert.doesNotThrow(() => game.drawEventMapIsland(ctx, 44, 108, 700, 400, 0));
 });
 
-test('the Event Map reuses the Hollow splash screen\'s own starfield (drawHollowSplashStars), not a 3rd bespoke star scatter', () => {
+test('EVENT_MAP_REGION_LAYOUT defines exactly the Hollow and Blizzard regions, land-colored and on opposite sides of the island (not the same spot)', () => {
   const game = loadFullGameContext();
-  let starArcs = 0;
-  // drawHollowSplashStars draws one small ctx.arc() per star, radius
-  // 1-2 (1 + (phase % 1) where phase is in [0, 2π) so phase % 1 < 1) —
-  // count only arcs in that tiny range so the boss-teaser silhouettes'
-  // own (much bigger) arc() calls don't inflate the count.
+  const { hollow, blizzard } = game.EVENT_MAP_REGION_LAYOUT;
+  assert.ok(hollow, 'must have a Hollow region');
+  assert.ok(blizzard, 'must have a Blizzard region');
+  assert.equal(Object.keys(game.EVENT_MAP_REGION_LAYOUT).length, 2, 'only these 2 regions — not a 3rd neutral one');
+  assert.ok(hollow.fx < 0 && blizzard.fx > 0, 'the 2 regions sit on opposite sides of the island, not stacked on each other');
+  assert.notEqual(hollow.color, blizzard.color, 'visibly distinct colors, not the same art reused twice');
+});
+
+test('the island is built from the same shared primitives the biome World Map island uses (drawSmoothBlobPath/buildRingPoints/applyBlobShading/drawGrain), not a bespoke 2nd art pipeline', () => {
+  const game = loadFullGameContext();
+  let blobPaths = 0;
+  let shadingCalls = 0;
   const ctx = new Proxy(
     {},
     {
       get(obj, prop) {
         if (prop === 'measureText') return () => ({ width: 10 });
-        if (prop === 'arc') return (x, y, radius) => { if (radius >= 1 && radius <= 2) starArcs += 1; };
+        if (prop === 'beginPath') return () => { blobPaths += 1; };
+        if (prop === 'createRadialGradient') {
+          shadingCalls += 1;
+          return () => ({ addColorStop: () => {} });
+        }
         return () => {};
       },
       set() {
@@ -135,12 +138,13 @@ test('the Event Map reuses the Hollow splash screen\'s own starfield (drawHollow
       },
     }
   );
-  game.activateRegion({ id: 'start:adventure' });
-  game.renderEventSelect(ctx);
-  assert.ok(starArcs > 0, 'should draw real stars, not just nothing throwing');
+  game.uiBeginFrame();
+  game.drawEventMapIsland(ctx, 44, 108, 700, 400, 0);
+  assert.ok(blobPaths > 0, 'should draw real blob/outline paths via drawSmoothBlobPath, not just nothing throwing');
+  assert.ok(shadingCalls > 0, 'should apply the same radial-gradient blob shading (applyBlobShading) every other island region uses');
 });
 
-test('the 2 zones are drawn with visibly distinct fill colors (Hollow dark, Blizzard icy), not the same art reused twice', () => {
+test('the 2 regions are drawn with visibly distinct fill colors (Hollow dark, Blizzard icy), not the same art reused twice', () => {
   const game = loadFullGameContext();
   const fillStyles = [];
   const ctx = new Proxy(
@@ -158,6 +162,6 @@ test('the 2 zones are drawn with visibly distinct fill colors (Hollow dark, Bliz
   );
   game.activateRegion({ id: 'start:adventure' });
   game.renderEventSelect(ctx);
-  assert.ok(fillStyles.includes('#241b33'), 'the Hollow zone\'s own dark color should get set as a fillStyle');
-  assert.ok(fillStyles.includes('#c7e4ef'), 'the Blizzard zone\'s own icy color should get set as a fillStyle');
+  assert.ok(fillStyles.includes('#241b33'), "the Hollow region's own dark color should get set as a fillStyle");
+  assert.ok(fillStyles.includes('#c7e4ef'), "the Blizzard region's own icy color should get set as a fillStyle");
 });

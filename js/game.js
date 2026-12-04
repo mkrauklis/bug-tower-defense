@@ -4688,47 +4688,152 @@ function renderHollowSplash(ctx) {
 // difference.
 // ---------------------------------------------------------------------------
 
-// One zone of the Event Map — an organic landmass blob (same construction
-// every World Map biome region's own blob uses) with a boss-silhouette
-// decor, plus the same name/marker-line-and-dot/Play-button card the World
-// Map draws over each of its own region pins, so clicking into an event
-// here really does feel like "the same click-a-marker-to-play pattern" as
-// the biome map, just on different art.
-function drawEventMapZone(ctx, { cx, cy, rx, ry, areaX, areaY, fillColor, strokeColor, title, subtitle, regionId, drawDecor, hovered }) {
-  const points = buildRingPoints(cx, cy, rx, ry, LAND_BLOB_FACTORS);
+// Restyle correction (direct follow-up request, relayed from the peer
+// session): "it should look like the normal World Map — same
+// island/landmass art style and construction... just populated with the
+// event biomes instead of the regular ones... basically a second island
+// map built the same way as the main one, but its two regions are a
+// Hollow area and a Mammoth/Blizzard area instead of Deep Forest/
+// Tundra/etc." This scraps the previous dark-void + giant boss-silhouette
+// treatment entirely in favor of literally reusing drawWorldMapIsland's
+// own building blocks (drawSmoothBlobPath/buildRingPoints/
+// LAND_BLOB_FACTORS/applyBlobShading/drawGrain/WORLD_MAP_GRAIN_SPECKS —
+// all map.js) for a 2nd, smaller island with 2 land regions instead of 6
+// — ocean backdrop, sandy beach fringe, one continuous coastline, same
+// per-region blob-fill/shade/grain/decor passes, same marker-line-and-dot
+// name/subtitle/Play-button card floating over each region's own spot
+// that renderWorldMap() already draws per biome pin.
+//
+// Judgment call (flagged back per the request's own ask): rather than
+// generalizing drawWorldMapIsland() itself to take an arbitrary region
+// table (risking a regression to the live World Map for a screen that
+// only ever needs 2 regions), this is a sibling function with its own
+// small 2-entry region table and its own island-outline shape — a
+// peanut/dumbbell silhouette (bulging east/west where each region sits,
+// pinched north/south) rather than the main map's single rounded
+// landmass, so the two regions still read as two distinct lobes of one
+// island instead of one blob swallowing the seam between them.
+const EVENT_MAP_OUTLINE_FACTORS = [
+  0.75, 0.85, 1.0, 1.15, 1.25, 1.15, 1.0, 0.85,
+  0.75, 0.85, 1.0, 1.15, 1.25, 1.15, 1.0, 0.85,
+];
+
+const EVENT_MAP_REGION_LAYOUT = {
+  hollow: {
+    fx: -0.45,
+    fy: 0,
+    rx: 0.6,
+    ry: 0.85,
+    color: '#241b33',
+    strokeAccent: '#ff6e14',
+    title: 'The Hollow',
+    subtitle: 'The Hollow Crow awaits',
+    regionId: 'eventselect:hollow',
+    drawDecor: (ctx, cx, cy, r) => drawHollowCrow(ctx, { x: cx, y: cy, radius: r, color: MAP_ROSTERS.hollow.bossTypes[2].color }),
+  },
+  blizzard: {
+    fx: 0.45,
+    fy: 0,
+    rx: 0.6,
+    ry: 0.85,
+    color: '#c7e4ef',
+    strokeAccent: '#2f7a9c',
+    title: 'The Blizzard',
+    subtitle: 'The Woolly Mammoth awaits',
+    regionId: 'eventselect:blizzard',
+    drawDecor: (ctx, cx, cy, r) => drawWoollyMammoth(ctx, { x: cx, y: cy, radius: r, color: MAP_ROSTERS.blizzard.bossTypes[2].color }),
+  },
+};
+
+// The island illustration itself — same technique as drawWorldMapIsland
+// (map.js), just with EVENT_MAP_REGION_LAYOUT's own 2 entries standing in
+// for WORLD_MAP_REGION_LAYOUT's 6, and no water-bay regions (both of
+// this island's regions are land).
+function drawEventMapIsland(ctx, x, y, width, height, time) {
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  const islandRx = width * 0.3;
+  const islandRy = height * 0.4;
 
   ctx.save();
-  drawSmoothBlobPath(ctx, points);
+  ctx.beginPath();
+  ctx.rect(x, y, width, height);
   ctx.clip();
-  ctx.fillStyle = fillColor;
-  ctx.fillRect(areaX, areaY, logicalWidth - areaX, logicalHeight - areaY);
-  applyBlobShading(ctx, cx, cy, Math.min(rx, ry));
-  drawGrain(ctx, WORLD_MAP_GRAIN_SPECKS, areaX, areaY, fillColor, 3);
-  ctx.restore();
 
-  ctx.strokeStyle = strokeColor;
-  ctx.lineWidth = hovered ? 3 : 2;
-  if (hovered) {
-    ctx.shadowColor = strokeColor;
-    ctx.shadowBlur = 16;
+  ctx.fillStyle = '#0c2234';
+  ctx.fillRect(x, y, width, height);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 14; i += 1) {
+    const wx = x + ((i * 97 + time * 10) % width);
+    const wy = y + ((i * 53) % height);
+    ctx.beginPath();
+    ctx.arc(wx, wy, 9 + (i % 3) * 4, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
   }
-  drawSmoothBlobPath(ctx, points);
+
+  const islandPoints = buildRingPoints(cx, cy, islandRx, islandRy, EVENT_MAP_OUTLINE_FACTORS);
+
+  ctx.fillStyle = '#d8c389';
+  drawSmoothBlobPath(ctx, buildRingPoints(cx, cy, islandRx * 1.045, islandRy * 1.045, EVENT_MAP_OUTLINE_FACTORS));
+  ctx.fill();
+
+  ctx.save();
+  drawSmoothBlobPath(ctx, islandPoints);
+  ctx.clip();
+
+  // Base land fill underneath both regions, same "no visible gap at the
+  // seam" purpose the main map's own base fill serves.
+  ctx.fillStyle = '#3a3246';
+  ctx.fillRect(x, y, width, height);
+
+  ['hollow', 'blizzard'].forEach((id) => {
+    const region = EVENT_MAP_REGION_LAYOUT[id];
+    const rcx = cx + region.fx * islandRx;
+    const rcy = cy + region.fy * islandRy;
+    const blobRx = region.rx * islandRx * 1.5;
+    const blobRy = region.ry * islandRy * 1.5;
+    const blobR = Math.min(blobRx, blobRy);
+
+    ctx.save();
+    drawSmoothBlobPath(ctx, buildRingPoints(rcx, rcy, blobRx, blobRy, LAND_BLOB_FACTORS));
+    ctx.clip();
+    ctx.fillStyle = region.color;
+    ctx.fillRect(x, y, width, height);
+    applyBlobShading(ctx, rcx, rcy, blobR);
+    drawGrain(ctx, WORLD_MAP_GRAIN_SPECKS, x, y, region.color, 3);
+    region.drawDecor(ctx, rcx, rcy, blobR * 0.62);
+    ctx.restore();
+  });
+
+  ctx.restore(); // end island-shape clip
+
+  ctx.strokeStyle = '#1f1a2b';
+  ctx.lineWidth = 2;
+  drawSmoothBlobPath(ctx, islandPoints);
   ctx.stroke();
-  ctx.shadowBlur = 0;
 
-  drawDecor(ctx, cx, cy, Math.min(rx, ry) * 0.62);
+  ctx.restore(); // end outer box clip
+}
 
-  const cardTop = Math.max(areaY + 4, cy - ry - 76);
+// The name/marker-line-and-dot/Play-button card floating over one
+// region's own spot on the island — same card renderWorldMap() already
+// draws over each of its own biome pins, pulled out as its own helper
+// here since (unlike renderWorldMap's one-off Events pin) both of this
+// screen's regions use it.
+function drawEventMapPin(ctx, { spotX, spotY, areaY, title, subtitle, accentColor, regionId, hovered }) {
+  const cardTop = Math.max(areaY + 4, spotY - 76);
   const cardBottom = cardTop + 54;
+
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(cx, cardBottom);
-  ctx.lineTo(cx, cy - ry - 4);
+  ctx.moveTo(spotX, cardBottom);
+  ctx.lineTo(spotX, spotY - 4);
   ctx.stroke();
-  ctx.fillStyle = strokeColor;
+  ctx.fillStyle = accentColor;
   ctx.beginPath();
-  ctx.arc(cx, cy - ry, 4, 0, Math.PI * 2);
+  ctx.arc(spotX, spotY, 4, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.fillStyle = '#f8f8f8';
@@ -4737,16 +4842,16 @@ function drawEventMapZone(ctx, { cx, cy, rx, ry, areaX, areaY, fillColor, stroke
   ctx.textBaseline = 'top';
   ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
   ctx.shadowBlur = 4;
-  ctx.fillText(title, cx, cardTop);
+  ctx.fillText(title, spotX, cardTop);
 
   ctx.fillStyle = '#c2c8d4';
   ctx.font = '11px sans-serif';
-  ctx.fillText(subtitle, cx, cardTop + 18);
+  ctx.fillText(subtitle, spotX, cardTop + 18);
   ctx.shadowBlur = 0;
 
   const playWidth = 100;
   const playHeight = 26;
-  const playX = cx - playWidth / 2;
+  const playX = spotX - playWidth / 2;
   const playY = cardTop + 32;
   uiDrawButton(ctx, { x: playX, y: playY, w: playWidth, h: playHeight, label: 'Play', state: 'accent', hovered });
   uiRegisterRegion(regionId, playX, playY, playWidth, playHeight, {});
@@ -4754,53 +4859,34 @@ function drawEventMapZone(ctx, { cx, cy, rx, ry, areaX, areaY, fillColor, stroke
 
 function renderEventSelect(ctx) {
   uiBeginFrame();
-  ctx.fillStyle = '#0a0916';
-  ctx.fillRect(0, 0, logicalWidth, logicalHeight);
-  drawHollowSplashStars(ctx, logicalWidth, logicalHeight, menuGlowTime);
+  drawMenuTitle(ctx, 'Event Map', 'Pick a special event stage — a single continuous run to round 50.');
 
-  drawMenuTitle(ctx, 'Event Map', 'Pick a special event stage — a single continuous run to round 50.', true);
-
-  const areaX = 60;
-  const areaY = 110;
+  const areaX = 44;
+  const areaY = 108;
   const areaWidth = logicalWidth - areaX * 2;
   const areaHeight = logicalHeight - areaY - 70;
+  drawEventMapIsland(ctx, areaX, areaY, areaWidth, areaHeight, animationTime);
 
-  const zoneRx = areaWidth * 0.19;
-  const zoneRy = areaHeight * 0.34;
-  const zoneCy = areaY + areaHeight * 0.5;
+  const cx = areaX + areaWidth / 2;
+  const cy = areaY + areaHeight / 2;
+  const islandRx = areaWidth * 0.3;
+  const islandRy = areaHeight * 0.4;
 
-  const hollowHovered = Boolean(hoverRegion) && hoverRegion.id === 'eventselect:hollow';
-  drawEventMapZone(ctx, {
-    cx: areaX + areaWidth * 0.27,
-    cy: zoneCy,
-    rx: zoneRx,
-    ry: zoneRy,
-    areaX,
-    areaY,
-    fillColor: '#241b33',
-    strokeColor: '#ff6e14',
-    title: 'The Hollow',
-    subtitle: 'The Hollow Crow awaits',
-    regionId: 'eventselect:hollow',
-    hovered: hollowHovered,
-    drawDecor: (c, cx, cy, r) => drawHollowCrow(c, { x: cx, y: cy, radius: r, color: MAP_ROSTERS.hollow.bossTypes[2].color }),
-  });
-
-  const blizzardHovered = Boolean(hoverRegion) && hoverRegion.id === 'eventselect:blizzard';
-  drawEventMapZone(ctx, {
-    cx: areaX + areaWidth * 0.73,
-    cy: zoneCy,
-    rx: zoneRx,
-    ry: zoneRy,
-    areaX,
-    areaY,
-    fillColor: '#c7e4ef',
-    strokeColor: '#2f7a9c',
-    title: 'The Blizzard',
-    subtitle: 'The Woolly Mammoth awaits',
-    regionId: 'eventselect:blizzard',
-    hovered: blizzardHovered,
-    drawDecor: (c, cx, cy, r) => drawWoollyMammoth(c, { x: cx, y: cy, radius: r, color: MAP_ROSTERS.blizzard.bossTypes[2].color }),
+  ['hollow', 'blizzard'].forEach((id) => {
+    const region = EVENT_MAP_REGION_LAYOUT[id];
+    const spotX = cx + region.fx * islandRx;
+    const spotY = cy + region.fy * islandRy;
+    const hovered = Boolean(hoverRegion) && hoverRegion.id === region.regionId;
+    drawEventMapPin(ctx, {
+      spotX,
+      spotY,
+      areaY,
+      title: region.title,
+      subtitle: region.subtitle,
+      accentColor: region.strokeAccent,
+      regionId: region.regionId,
+      hovered,
+    });
   });
 
   const backWidth = 120;
