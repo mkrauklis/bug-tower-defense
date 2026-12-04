@@ -1495,12 +1495,14 @@ const TOWER_TYPES = {
   // single hardest-hitting one.
   //
   // Visual: a giant ice yeti built from icy, frost-crusted willow wood —
-  // explicitly NOT a literal yeti costume per the spec — see
-  // drawSalixAlaxensis() below for the from-scratch humanoid silhouette
-  // (bark-textured gnarled limbs via the shared applyStemBarkTexture(),
-  // an orbiting icicle ring via Arctic Willow's own drawIcicleRing(), a
-  // ground-slam flourish on its own stompFlash pulse), plus the shared
-  // drawProdigyAura() every Prodigy gets.
+  // see drawSalixAlaxensis() below for the from-scratch humanoid
+  // silhouette (a shaggy, fur-tufted body/limbs rather than smooth
+  // curves — direct follow-up clarification, relayed from the peer
+  // session: "ice yeti" meant fluffy/furry, not sleek/smooth, while
+  // keeping the icy white/pale-blue coloring — an orbiting icicle ring
+  // via Arctic Willow's own drawIcicleRing(), a ground-slam flourish on
+  // its own stompFlash pulse), plus the shared drawProdigyAura() every
+  // Prodigy gets.
   //
   // Mechanic: same two-layer shape every other Prodigy uses (a stronger
   // continuous base attack, PLUS one bespoke periodic ability on its own
@@ -4635,38 +4637,125 @@ function drawAmorphophallusTitanum(ctx, x, y, size, color, glow, time, flashAmou
 // Arctic Willow's Prodigy (direct request, the 5th and last Prodigy — see
 // TOWER_TYPES.salixAlaxensis's own comment for the full name/mechanic
 // writeup): "a large, imposing yeti/humanoid silhouette built from icy,
-// frost-crusted willow wood" — explicitly NOT a literal yeti costume, so
-// this is built as a gnarled-branch humanoid (drawSalixLimb below, reused
-// for both arms and legs) rather than a furry creature: bark texture via
-// the shared applyStemBarkTexture(), a frost mantle and glowing icy eyes,
-// an orbiting icicle ring (the same drawIcicleRing() Arctic Willow's own
-// Permafrost tier already uses — ties the art back to its base type), and
-// a ground-slam shockwave that flashes out right as Glacial Stomp lands.
+// frost-crusted willow wood." Direct follow-up clarification, relayed
+// from the peer session: the original smooth/sleek bark-textured build
+// below read as clean willow-branch curves rather than an actual yeti —
+// "ice yeti" meant fluffy/furry, shaggy tufted edges, a fur-clump
+// silhouette rather than clean curves, jagged fur strands along the
+// arms/body, while keeping the same icy white/pale-blue coloring.
+// drawSalixLimb below (reused for both arms and legs) and the body/
+// mantle/brow in drawSalixAlaxensis itself now build every silhouette
+// from drawFurTuftSilhouette/drawFurCapFringe (jagged, zigzag-edged shapes)
+// instead of smooth ellipses/curves, with applyFurStrandShading in place
+// of the old applyStemBarkTexture for the limbs' own interior shading.
+// Stats/Glacial Stomp/cost are completely untouched — this is a visual-
+// only pass. An orbiting icicle ring (the same drawIcicleRing() Arctic
+// Willow's own Permafrost tier already uses — ties the art back to its
+// base type) and a ground-slam shockwave that flashes out right as
+// Glacial Stomp lands round out the rest of the silhouette, both
+// unchanged by this pass.
 
-// A single gnarled, bark-textured limb — a tapering, bent branch shape
-// used for both arms and legs below. Clips applyStemBarkTexture()'s own
-// tick marks to the limb's actual tapered silhouette so they never poke
-// out past its edges near the tip.
+// A jagged, zigzag-edged polygon around an ellipse — reads as a shaggy
+// fur-clump silhouette rather than a smooth curve. Alternates a slightly
+// bulging point and a slightly pinched one at each step around the ring,
+// the same "ring of perturbed points" technique the World Map island's
+// own coastline (buildRingPoints, map.js) uses, just drawn as hard
+// zigzag edges (lineTo) instead of a smoothed blob path, since a furry
+// edge should read as jagged clumps, not a soft coastline.
+function drawFurTuftSilhouette(ctx, cx, cy, rx, ry, color, tuftCount = 16) {
+  ctx.beginPath();
+  for (let i = 0; i < tuftCount; i += 1) {
+    const angle = (i / tuftCount) * Math.PI * 2;
+    const spike = i % 2 === 0 ? 1.14 : 0.93;
+    const px = cx + Math.sin(angle) * rx * spike;
+    const py = cy - Math.cos(angle) * ry * spike;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+// Short diagonal fur-strand marks down a limb's own interior — the furry
+// equivalent of applyStemBarkTexture's horizontal bark ticks, clipped to
+// the limb's actual jagged silhouette the same way that one was.
+function applyFurStrandShading(ctx, originX, width, length, color) {
+  const strandCount = Math.max(3, Math.round(length / 9));
+  ctx.strokeStyle = shadeColor(color, -22);
+  ctx.lineWidth = Math.max(1, width * 0.09);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < strandCount; i += 1) {
+    const t = (i + 0.5) / strandCount;
+    const sy = t * length;
+    const dir = i % 2 === 0 ? 1 : -1;
+    const sx = originX + width * (0.5 + dir * 0.18);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - width * 0.14);
+    ctx.lineTo(sx + dir * width * 0.22, sy + width * 0.22);
+    ctx.stroke();
+  }
+}
+
+// A single shaggy, fur-tufted limb — a tapering shape used for both arms
+// and legs below, its own left/right edges built as a zigzag of
+// alternating fur-tuft points (rather than a single smooth curve) so the
+// limb's own outline reads as fur clumps.
 function drawSalixLimb(ctx, x, y, length, width, angle, color) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
 
+  const baseW = width / 2;
+  const tipW = width * 0.18;
+  const tuftCount = 4;
+
+  const left = [{ x: -baseW, y: 0 }];
+  const right = [{ x: baseW, y: 0 }];
+  for (let i = 1; i <= tuftCount; i += 1) {
+    const t = i / tuftCount;
+    const w = baseW + (tipW - baseW) * t; // tapers toward the tip, same shape as before
+    const yy = length * t;
+    const jag = width * 0.16 * (i % 2 === 0 ? 1 : 0.4); // alternating spike height for a shaggy, uneven edge
+    left.push({ x: -w - jag, y: yy - (length / tuftCount) * 0.35 });
+    left.push({ x: -w, y: yy });
+    right.push({ x: w + jag, y: yy - (length / tuftCount) * 0.35 });
+    right.push({ x: w, y: yy });
+  }
+
   ctx.beginPath();
-  ctx.moveTo(-width / 2, 0);
-  ctx.quadraticCurveTo(-width * 0.3, length * 0.6, -width * 0.15, length);
-  ctx.lineTo(width * 0.15, length);
-  ctx.quadraticCurveTo(width * 0.3, length * 0.6, width / 2, 0);
+  ctx.moveTo(left[0].x, left[0].y);
+  left.slice(1).forEach((p) => ctx.lineTo(p.x, p.y));
+  right.slice().reverse().forEach((p) => ctx.lineTo(p.x, p.y));
   ctx.closePath();
   ctx.fillStyle = color;
   ctx.fill();
 
   ctx.save();
   ctx.clip();
-  applyStemBarkTexture(ctx, -width / 2, 0, width, length, color);
+  applyFurStrandShading(ctx, -baseW, width, length, color);
   ctx.restore();
 
   ctx.restore();
+}
+
+// A flat-topped, jagged-bottomed cap shape — the fur equivalent of the
+// smooth half-ellipse the frost mantle/brow used to be (`ctx.ellipse(...,
+// Math.PI, 0)` + closePath, a flat diameter line across the top with a
+// smooth curve below it). Reused for both, so each reads as a tuft of fur
+// draped over an edge rather than a clean fabric/ice slab.
+function drawFurCapFringe(ctx, cx, cy, rx, ry, color, tuftCount = 10) {
+  ctx.beginPath();
+  ctx.moveTo(cx - rx, cy);
+  for (let i = 1; i <= tuftCount; i += 1) {
+    const t = i / tuftCount;
+    const angle = Math.PI - t * Math.PI; // sweeps the bottom arc, left to right
+    const spike = i % 2 === 0 ? 1.1 : 0.92;
+    ctx.lineTo(cx + Math.cos(angle) * rx * spike, cy + Math.sin(angle) * ry * spike);
+  }
+  ctx.closePath(); // straight line back across the top, same as the smooth version's own diameter close
+  ctx.fillStyle = color;
+  ctx.fill();
 }
 
 function drawSalixAlaxensis(ctx, x, y, size, color, glow, time, flashAmount, stompFlash = 0) {
@@ -4675,7 +4764,7 @@ function drawSalixAlaxensis(ctx, x, y, size, color, glow, time, flashAmount, sto
   // towers.js convention bloomProgress/bloomGlow above already use.
   const stomp = stompFlash / STOMP_FLASH_DURATION;
   const sway = Math.sin(time * 0.7) * 0.025;
-  const barkColor = '#8a9aa3'; // frost-grey-blue willow bark, not a literal brown trunk
+  const furColor = '#8a9aa3'; // frost-grey-blue fur, not a literal brown trunk
 
   ctx.save();
   ctx.translate(x, y);
@@ -4690,27 +4779,20 @@ function drawSalixAlaxensis(ctx, x, y, size, color, glow, time, flashAmount, sto
 
   const legSpread = size * 0.32;
   const legY = y + size * 0.2;
-  drawSalixLimb(ctx, x - legSpread, legY, size * 0.95, size * 0.34, 0.06, barkColor);
-  drawSalixLimb(ctx, x + legSpread, legY, size * 0.95, size * 0.34, -0.06, barkColor);
+  drawSalixLimb(ctx, x - legSpread, legY, size * 0.95, size * 0.34, 0.06, furColor);
+  drawSalixLimb(ctx, x + legSpread, legY, size * 0.95, size * 0.34, -0.06, furColor);
 
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.ellipse(x, y, size * 0.62, size * 0.78, 0, 0, Math.PI * 2);
-  ctx.fill();
+  drawFurTuftSilhouette(ctx, x, y, size * 0.62, size * 0.78, color);
   applyBlobShading(ctx, x, y, size * 0.6);
 
-  // frost mantle across the shoulders
-  ctx.beginPath();
-  ctx.ellipse(x, y - size * 0.5, size * 0.6, size * 0.28, 0, Math.PI, 0);
-  ctx.closePath();
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
+  // frost mantle across the shoulders, its own lower edge a furry fringe
+  drawFurCapFringe(ctx, x, y - size * 0.5, size * 0.6, size * 0.28, '#ffffff');
 
   // arms — raised right as a stomp lands, for a dynamic "about to slam"/
   // "just slammed" read rather than a static idle pose.
   const armRaise = stomp * 0.6;
-  drawSalixLimb(ctx, x - size * 0.55, y - size * 0.2, size * 0.85, size * 0.3, Math.PI * 0.62 - armRaise, barkColor);
-  drawSalixLimb(ctx, x + size * 0.55, y - size * 0.2, size * 0.85, size * 0.3, -Math.PI * 0.62 + armRaise * 0.4, barkColor);
+  drawSalixLimb(ctx, x - size * 0.55, y - size * 0.2, size * 0.85, size * 0.3, Math.PI * 0.62 - armRaise, furColor);
+  drawSalixLimb(ctx, x + size * 0.55, y - size * 0.2, size * 0.85, size * 0.3, -Math.PI * 0.62 + armRaise * 0.4, furColor);
 
   const headY = y - size * 0.95;
   ctx.fillStyle = '#eef6fa';
@@ -4719,12 +4801,9 @@ function drawSalixAlaxensis(ctx, x, y, size, color, glow, time, flashAmount, sto
   ctx.fill();
   applyBlobShading(ctx, x, headY, size * 0.36);
 
-  // frost brow
-  ctx.beginPath();
-  ctx.ellipse(x, headY - size * 0.12, size * 0.34, size * 0.14, 0, Math.PI, 0);
-  ctx.closePath();
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
+  // frost brow — same furry-fringe cap shape as the mantle, framing the
+  // face in fur rather than a smooth band.
+  drawFurCapFringe(ctx, x, headY - size * 0.12, size * 0.34, size * 0.14, '#ffffff', 7);
 
   // glowing icy eyes
   const eyeGlow = 0.6 + 0.4 * Math.sin(time * 2.2);
