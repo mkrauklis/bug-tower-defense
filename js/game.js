@@ -4030,18 +4030,20 @@ function getMapDifficultyLabel(terrain) {
   return { label: 'Easy', color: '#8bc34a' };
 }
 
-// Events marker (direct follow-up request, relayed from the peer
-// session): a second entry point into the existing event-select screen
-// (gameState 'eventSelect', the same screen the Town dock/boat already
-// opens — see its own 'start:adventure' handler in activateRegion()).
-// Correction to this request's own first pass (see EVENTS_ISLAND_LAYOUT's
-// own comment, map.js): no longer just a flag pin floating over the
-// existing combined landmass — Events now has its own small, separately-
-// drawn island (drawWorldMapIsland(), map.js), with the same name/badge/
-// Play-style marker pattern every biome pin below already uses, still
-// carrying the red flag + "EVENT" callout (drawEventPinFlag below) in
-// place of a difficulty line, to mark it as the featured/live entry
-// rather than a permanent biome.
+// Events pin (direct follow-up request, relayed from the peer session): a
+// second entry point into the existing event-select screen (gameState
+// 'eventSelect', the same screen the Town dock/boat already opens — see
+// its own 'start:adventure' handler in activateRegion()), placed directly
+// on the World Map. Same name/badge/Play marker pattern every biome pin
+// below already uses — just not one of WORLD_MAP_REGION_LAYOUT's own
+// entries (map.js), since it isn't tied to any single MAP_TYPE_ORDER map.
+// Judgment call on placement: parked in the island's own open-ocean
+// northwest quadrant, the one area none of the 6 land regions or 2 water
+// bays already occupy (see WORLD_MAP_REGION_LAYOUT's own fx/fy for
+// everyone else's spot) — reads as its own distinct thing floating in the
+// sea, not crowded against an existing pin. Flagged back per the
+// request's own ask.
+const EVENTS_PIN_LAYOUT = { fx: -0.62, fy: -0.82 };
 
 // Small red pennant-on-a-pole — "keep it simple... a small red pennant
 // shape is fine" — (x, y) is the flag's own base (where its pole meets
@@ -4140,15 +4142,15 @@ function renderWorldMap(ctx) {
     uiRegisterRegion(playRegionId, playX, playY, playWidth, playHeight, { map });
   });
 
-  // The Events marker — same card pattern as every biome pin above (name/
-  // badge/button stacked over a marker line + dot), positioned over its
-  // own small island (EVENTS_ISLAND_LAYOUT, map.js) rather than one of
-  // listAllMaps()' own entries, since it isn't tied to a single
-  // MAP_TYPE_ORDER map.
+  // The Events pin — same marker pattern as every biome pin above (name/
+  // badge/button stacked over a marker line + dot), floating in open
+  // water since it isn't one of listAllMaps()' own entries. See
+  // EVENTS_PIN_LAYOUT's own comment for the placement/featured-event
+  // reasoning.
   {
     const eventsHovered = Boolean(hoverRegion) && hoverRegion.id === 'worldmap:events';
-    const spotX = cx + EVENTS_ISLAND_LAYOUT.fx * islandRx;
-    const spotY = cy + EVENTS_ISLAND_LAYOUT.fy * islandRy;
+    const spotX = cx + EVENTS_PIN_LAYOUT.fx * islandRx * 1.2;
+    const spotY = cy + EVENTS_PIN_LAYOUT.fy * islandRy * 1.2;
     const cardTop = Math.max(areaY + 4, spotY - 76);
     const cardBottom = cardTop + 54;
 

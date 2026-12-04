@@ -4961,27 +4961,6 @@ const WORLD_MAP_REGION_LAYOUT = {
   deepSea: { fx: 0.56, fy: 0.62, land: false, color: '#0b1f33' },
 };
 
-// Events' own small island (correction to an earlier pass, relayed from
-// the peer session: "it shouldn't just be a flag icon/pin overlaid on the
-// existing combined landmass — Events should have its own distinct map
-// region, the same way each biome... is its own drawn region on the World
-// Map island... give Events its own small island/landmass area... with
-// its own name/difficulty/Play marker — and still carry the red flag +
-// 'EVENT' callout on it"). Deliberately NOT an entry in
-// WORLD_MAP_REGION_LAYOUT above — that table is kept strictly 1:1 with
-// MAP_TYPE_ORDER (see world-map-island.test.js's own "nothing extra"
-// test), and Events isn't a real MAP_TYPE. Drawn by drawWorldMapIsland()
-// below as its own small freestanding island just offshore — same beach-
-// fringe + blob + grain + decor technique every mainland region already
-// uses, just NOT clipped into the main island's own coastline, so it
-// genuinely reads as a 2nd, smaller landmass rather than another lobe of
-// the first one. Position is unchanged from the earlier flag-pin pass's
-// own judgment call (the one open-ocean spot none of the 6 land regions
-// or 2 water bays already occupy); rx/ry/color are new, sized to read as
-// clearly smaller than every real biome's own blob, and a deep maroon
-// that doesn't double as any real terrain's own color.
-const EVENTS_ISLAND_LAYOUT = { fx: -0.62, fy: -0.82, rx: 0.17, ry: 0.15, color: '#5c2340' };
-
 // Coastline radius multiplier at 16 points around the island, index 0 due
 // north and increasing clockwise in 22.5-degree steps (see
 // buildRingPoints below for how an index maps to an actual angle). Bulges
@@ -5159,23 +5138,6 @@ function drawWorldMapRegionDecor(ctx, id, cx, cy, r, time) {
       ctx.lineTo(cx + r * 0.35, cy + dy * r + bob);
       ctx.stroke();
     });
-  } else if (id === 'events') {
-    // A small flickering beacon/bonfire — reads as "something's happening
-    // here" at a glance, distinct from any real biome's own decor.
-    ctx.fillStyle = '#3a2418';
-    ctx.beginPath();
-    ctx.moveTo(cx - r * 0.18, cy + r * 0.3);
-    ctx.lineTo(cx + r * 0.18, cy + r * 0.3);
-    ctx.lineTo(cx, cy + r * 0.05);
-    ctx.closePath();
-    ctx.fill();
-    const flicker = 0.6 + Math.sin(time * 5) * 0.25;
-    ctx.fillStyle = `rgba(255, 150, 60, ${flicker})`;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - r * 0.55);
-    ctx.quadraticCurveTo(cx + r * 0.22, cy - r * 0.1, cx, cy + r * 0.1);
-    ctx.quadraticCurveTo(cx - r * 0.22, cy - r * 0.1, cx, cy - r * 0.55);
-    ctx.fill();
   }
   ctx.restore();
 }
@@ -5274,40 +5236,6 @@ function drawWorldMapIsland(ctx, x, y, width, height, time) {
     ctx.restore();
     drawWorldMapRegionDecor(ctx, id, wx, wy, 32, time);
   });
-
-  // Events' own small island (see EVENTS_ISLAND_LAYOUT's own comment
-  // above for why this is a 2nd, separate landmass rather than another
-  // region blended into the main one): same beach-fringe + blob + shading
-  // + grain + decor construction as every mainland region above, just
-  // drawn free-floating in open water instead of clipped into the main
-  // island's own coastline/base-fill.
-  {
-    const region = EVENTS_ISLAND_LAYOUT;
-    const ecx = cx + region.fx * islandRx;
-    const ecy = cy + region.fy * islandRy;
-    const erx = region.rx * islandRx;
-    const ery = region.ry * islandRy;
-    const er = Math.min(erx, ery);
-
-    ctx.fillStyle = '#d8c389';
-    drawSmoothBlobPath(ctx, buildRingPoints(ecx, ecy, erx * 1.12, ery * 1.12, LAND_BLOB_FACTORS));
-    ctx.fill();
-
-    ctx.save();
-    drawSmoothBlobPath(ctx, buildRingPoints(ecx, ecy, erx, ery, LAND_BLOB_FACTORS));
-    ctx.clip();
-    ctx.fillStyle = region.color;
-    ctx.fillRect(x, y, width, height);
-    applyBlobShading(ctx, ecx, ecy, er);
-    drawGrain(ctx, WORLD_MAP_GRAIN_SPECKS, x, y, region.color, 3);
-    drawWorldMapRegionDecor(ctx, 'events', ecx, ecy, er, time);
-    ctx.restore();
-
-    ctx.strokeStyle = '#2c1420';
-    ctx.lineWidth = 2;
-    drawSmoothBlobPath(ctx, buildRingPoints(ecx, ecy, erx, ery, LAND_BLOB_FACTORS));
-    ctx.stroke();
-  }
 
   ctx.restore(); // end outer box clip
 }
