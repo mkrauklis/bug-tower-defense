@@ -144,6 +144,85 @@ test('getMapDifficultyLabel mirrors the existing MAP_DIFFICULTY_MULTIPLIER tiers
   });
 });
 
+// --- Winter follow-up (direct request, relayed from the peer session) ----
+// "1. grass -> snow ground. 2. a snowing effect over the whole scene.
+// 3. the Guide now also wears a scarf. 4. the safari hat rigged to the
+// head's own transform, so it moves with the head if it ever
+// bobs/sways." Ground/snow covered here; the Guide's own scarf+hat
+// rigging is covered just below.
+
+test('the ground is snow-colored, not the old grass green, and renderTownBackdrop still renders fine', () => {
+  const game = loadFullGameContext();
+  const fillStyles = [];
+  const ctx = new Proxy(
+    {},
+    {
+      get(obj, prop) {
+        if (prop === 'measureText') return () => ({ width: 10 });
+        return () => {};
+      },
+      set(obj, prop, value) {
+        if (prop === 'fillStyle') fillStyles.push(value);
+        return true;
+      },
+    }
+  );
+  assert.doesNotThrow(() => game.renderTownBackdrop(ctx));
+  assert.ok(fillStyles.includes('#e4edf3'), 'the new pale snow ground color should actually get set as a fillStyle');
+  assert.ok(!fillStyles.includes('#42582c'), 'the old grass green should be gone');
+});
+
+test('falling snow is drawn over the whole Town scene, reusing the Blizzard Event\'s own snow drawer', () => {
+  const game = loadFullGameContext();
+  let snowFlakeCalls = 0;
+  // drawBlizzardSplashSnow draws one small ctx.arc() per flake, radius
+  // 1.4-2.6 — count only arcs in that tiny range so the sun/bushes' own
+  // (much bigger) arc() calls don't make this test pass for free.
+  const ctx = new Proxy(
+    {},
+    {
+      get(obj, prop) {
+        if (prop === 'measureText') return () => ({ width: 10 });
+        if (prop === 'arc') return (x, y, radius) => { if (radius >= 1.4 && radius <= 2.6) snowFlakeCalls += 1; };
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+  game.renderTownBackdrop(ctx);
+  assert.ok(snowFlakeCalls > 0, 'renderTownBackdrop should draw real falling snowflakes, not just nothing throwing');
+});
+
+test('drawTownScarf renders without throwing, at a few sizes', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  assert.doesNotThrow(() => game.drawTownScarf(ctx, 100, 100, 46));
+  assert.doesNotThrow(() => game.drawTownScarf(ctx, 0, 0, 10));
+});
+
+test("the Guide's hat and scarf are rigged to the head: drawSunflower's own accessoryDraw hook fires inside its sway transform, not as a separately-positioned static overlay", () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+
+  // drawTownGuide itself renders fine with the new hat+scarf hook wired up.
+  assert.doesNotThrow(() => game.drawTownGuide(ctx, 100, 200, 1.23));
+
+  // The accessoryDraw hook passed into drawSunflower is actually invoked
+  // (not just accepted and ignored), and receives the real head position.
+  let received = null;
+  game.drawSunflower(ctx, 50, 60, 46, '#ffd54f', null, 0, 0, (accCtx, hx, hy, hsize) => {
+    received = { hx, hy, hsize };
+  });
+  assert.deepEqual(received, { hx: 50, hy: 60, hsize: 46 });
+
+  // Calling drawSunflower with no accessoryDraw at all (every other call
+  // site — the real Sunflower tower, its Prodigy) is still a no-op, same
+  // as before this hook existed.
+  assert.doesNotThrow(() => game.drawSunflower(ctx, 50, 60, 46, '#ffd54f', null, 0, 0));
+});
+
 test('the signpost keeps Sandbox and Horde reachable in one click, same as the old Play button', () => {
   const game = loadFullGameContext();
 

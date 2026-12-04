@@ -411,6 +411,11 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // glow clock the same way getHollowSplashTime above does for the
       // splash screen's own clock.
       renderMenu,
+      // Winter follow-up (snow ground + falling snow + Guide scarf + hat
+      // rigged to the head): lets a test exercise each drawn piece
+      // directly rather than only inferring them through renderMenu()'s
+      // own "doesn't throw" coverage.
+      renderTownBackdrop, drawTownGuide, drawSafariHat, drawTownScarf, drawBlizzardSplashSnow,
       getHoverRegion: () => hoverRegion,
       setHoverRegion: (region) => { hoverRegion = region; },
       getMenuGlowTime: () => menuGlowTime,

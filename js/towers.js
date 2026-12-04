@@ -2709,7 +2709,12 @@ const KILL_FLASH_DURATION = 0.4;
 // flash gets the same longer-lived treatment.
 const STOMP_FLASH_DURATION = 0.4;
 
-function drawSunflower(ctx, x, y, size, color, glow, time, flashAmount) {
+// `accessoryDraw(ctx, x, y, size)`, if given, is called right after the
+// head itself is drawn and BEFORE the sway/rotate transform set up below
+// is restored — so anything it draws (the Town Guide's hat/scarf, see
+// drawTownGuide in game.js) inherits that same transform and moves with
+// the head if it ever sways/bobs, rather than sitting at a fixed offset.
+function drawSunflower(ctx, x, y, size, color, glow, time, flashAmount, accessoryDraw) {
   const stemHeight = size * 1.3;
   const groundY = y + stemHeight;
   // Gentle idle sway; phase offset by x so multiple towers don't move in
@@ -2773,6 +2778,8 @@ function drawSunflower(ctx, x, y, size, color, glow, time, flashAmount) {
     ctx.fill();
   });
   applyBlobShading(ctx, x, y, size * 0.6);
+
+  if (accessoryDraw) accessoryDraw(ctx, x, y, size);
 
   ctx.restore();
 }

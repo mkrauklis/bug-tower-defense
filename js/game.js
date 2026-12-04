@@ -3568,11 +3568,12 @@ function renderTownBackdrop(ctx) {
   drawTownHill(ctx, logicalWidth * 0.82, groundY + 6, logicalWidth * 0.5, 80, '#44263c');
   drawTownHill(ctx, logicalWidth * 0.5, groundY + 10, logicalWidth * 0.6, 56, '#512c38');
 
-  // Grass follow-up (direct request): the sunset lighting pass had tinted
-  // this all the way to brown dirt, losing the lawn read entirely — green,
-  // just pulled slightly warm/olive so it still sits comfortably under a
-  // sunset sky rather than clashing with it.
-  ctx.fillStyle = '#42582c';
+  // Winter follow-up (direct request, relayed from the peer session):
+  // ground changed from grass to snow — pale white/blue rather than the
+  // old warm-olive green. Everything else in the backdrop (hills, dirt
+  // path, bushes) is left as-is; flagged back as a judgment call since a
+  // full winter re-theme would also touch those.
+  ctx.fillStyle = '#e4edf3';
   ctx.fillRect(0, groundY, logicalWidth, logicalHeight - groundY);
 
   // Packed-dirt path fanning out from a shared hub toward each prop.
@@ -3598,6 +3599,14 @@ function renderTownBackdrop(ctx) {
     const by = groundY + p.yFrac * (logicalHeight - groundY) * 0.55;
     drawTownBush(ctx, bx, by, 16 + (p.phase % 1) * 10);
   });
+
+  // Snowing effect (direct follow-up request): reuses the Blizzard Event's
+  // own falling-snow drawer (drawBlizzardSplashSnow, built for its splash
+  // screen) over the whole Town scene rather than a new one-off — same
+  // "simple falling flakes" look the request asked for, for free. Drawn
+  // last, same ordering the Blizzard splash itself uses (snow over the sky/
+  // hills/ground, but under the buildings/Guide/UI drawn after this call).
+  drawBlizzardSplashSnow(ctx, logicalWidth, logicalHeight, menuGlowTime);
 }
 
 // Shared hover-highlight ring drawn behind a prop's footprint — same visual
@@ -3744,13 +3753,61 @@ function drawSafariHat(ctx, x, y, size) {
   ctx.stroke();
 }
 
-// Guide NPC ('start:worldMap', NEW id): a sunflower in a safari hat, the
-// entry point into the new World Map overlay (see renderWorldMap below).
+// A simple winter scarf wrapped around the Guide's neck (where the stem
+// meets the head), plus one hanging tail — direct follow-up request,
+// relayed from the peer session. Reuses the shop stall awning's own
+// red/cream stripe colors so it reads as part of the same town palette.
+function drawTownScarf(ctx, x, y, size) {
+  const color = '#c0392b';
+  const stripe = '#e8d9b0';
+  const wrapY = y + size * 0.56; // the head/stem junction
+  const wrapRX = size * 0.5;
+  const wrapRY = size * 0.16;
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, wrapY, wrapRX, wrapRY, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = stripe;
+  ctx.lineWidth = Math.max(1, size * 0.05);
+  ctx.beginPath();
+  ctx.ellipse(x, wrapY, wrapRX * 0.72, wrapRY * 0.72, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // One hanging tail, draped down over the stem.
+  const tailX = x + wrapRX * 0.55;
+  const tailW = size * 0.22;
+  const tailLen = size * 0.6;
+  ctx.fillStyle = color;
+  ctx.fillRect(tailX - tailW / 2, wrapY, tailW, tailLen);
+  ctx.fillStyle = stripe;
+  ctx.fillRect(tailX - tailW / 2, wrapY + tailLen * 0.3, tailW, tailLen * 0.14);
+  ctx.fillRect(tailX - tailW / 2, wrapY + tailLen * 0.68, tailW, tailLen * 0.14);
+  applyBlobShading(ctx, x, wrapY, wrapRX * 0.9);
+}
+
+// Guide NPC ('start:worldMap', NEW id): a sunflower in a safari hat (now
+// also a scarf — direct follow-up request), the entry point into the new
+// World Map overlay (see renderWorldMap below).
+//
+// Hat-rigging follow-up request: the hat/scarf used to be drawn as a
+// separate call after drawSunflower() returned, positioned at a static
+// offset from the Guide's own (x, groundY) — so if the head ever swayed
+// (drawSunflower rotates its own stem+head around their shared base), the
+// hat would stay fixed in place while the head moved out from under it.
+// drawSunflower() now takes an optional trailing accessoryDraw(ctx, x, y,
+// size) callback, invoked from INSIDE its own sway transform right after
+// the head itself is drawn — so anything drawn there is effectively a
+// child of the head's own transform and moves with it for free, the same
+// "rigged to the head" treatment a 3D model would get from a bone
+// hierarchy. See drawSunflower() (towers.js) for the hook itself.
 function drawTownGuide(ctx, x, groundY, time) {
   const size = 46;
   const headY = groundY - size * 1.3;
-  drawSunflower(ctx, x, headY, size, '#ffd54f', null, time, 0);
-  drawSafariHat(ctx, x, headY - size * 0.85, size);
+  drawSunflower(ctx, x, headY, size, '#ffd54f', null, time, 0, (accCtx, hx, hy, hsize) => {
+    drawTownScarf(accCtx, hx, hy, hsize);
+    drawSafariHat(accCtx, hx, hy - hsize * 0.85, hsize);
+  });
 }
 
 // Signpost ('start:play', unchanged id): judgment call (flagged back to the
