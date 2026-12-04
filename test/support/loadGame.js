@@ -385,6 +385,14 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // splash screen above, plus getStageBossName since the victory
       // screen's text is now generic across both events.
       renderEventSelect,
+      // Event Map rework (2nd correction to the Events-on-the-World-Map
+      // request, relayed from the peer session): renderEventSelect above
+      // now draws a standalone 2-zone map instead of the old 2-card list;
+      // drawEventMapZone lets a test exercise one zone's own draw code
+      // directly, same "renderX never throws" pattern used throughout
+      // this file.
+      drawEventMapZone,
+      drawHollowSplashStars,
       renderBlizzardSplash,
       getBlizzardSplashTime: () => blizzardSplashTime,
       getStageBossName,

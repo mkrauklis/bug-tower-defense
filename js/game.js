@@ -4630,91 +4630,167 @@ function renderHollowSplash(ctx) {
 }
 
 // ---------------------------------------------------------------------------
-// Event-select screen (gameState === 'eventSelect'): direct follow-up
-// request — "since there are now two events, the boat (dock) should open
-// an event-select screen listing both," each card routing into its own
-// existing/new splash screen rather than the dock jumping straight into
-// one event. Built from the shared UI toolkit (uiRoundRect/uiDrawButton)
-// rather than bespoke art, since this screen's only job is picking one of
-// two destinations — small boss-silhouette teasers (reusing each event's
-// own boss draw function at a small scale) give each card its own
-// identity without needing fresh art.
+// Event Map screen (gameState === 'eventSelect' — name kept, see this
+// comment's own last paragraph): 2nd correction to the original "Events on
+// the World Map" request, relayed from the peer session. That request's
+// own flag-pin, then small-island, treatments of Events both lived ON the
+// biome World Map; this correction removes that idea entirely: "The ask is
+// NOT a pin or a small island on the existing biome World Map. It's a
+// completely separate map screen, visually distinct from the biome World
+// Map entirely, dedicated to events... showing two clickable areas... using
+// the same click-a-marker-to-play pattern the biome World Map uses for its
+// regions, just as its own standalone map." Replaces the old 2-card
+// event-select list outright.
+//
+// Judgment call on the art (flagged back per the request's own "your call
+// on the look, something that reads as distinct"): a dark, starry void —
+// reusing drawHollowSplashStars (same scatter the Hollow splash screen's
+// own cover art already uses) rather than a 3rd bespoke star field, and
+// deliberately NOT the World Map's daytime ocean or the Town's sunset sky
+// — holding 2 separate small landmasses side by side, built from the exact
+// same smooth-blob construction (drawSmoothBlobPath/buildRingPoints/
+// LAND_BLOB_FACTORS, map.js) every World Map biome region already uses,
+// just with new colors/decor so this screen still reads as its own place
+// rather than a 3rd copy of the World Map. Each zone's decor silhouette
+// reuses each event's own boss draw function (drawHollowCrow/
+// drawWoollyMammoth) at a larger scale — the same "boss teaser" reuse the
+// old 2-card screen already did, carried over rather than thrown away.
+//
+// gameState stays 'eventSelect' and the region ids stay
+// 'eventselect:hollow'/'eventselect:blizzard'/'eventselect:menu' — only
+// this screen's own drawing changed. That's deliberate: both existing
+// entry points (the Town dock/boat's 'start:adventure' handler and the
+// World Map's own 'worldmap:events' pin) already route to gameState =
+// 'eventSelect', so "both routes should land here now" falls out for free
+// with zero changes to activateRegion()/getTooltipLines() or either entry
+// point — renaming the state/ids would be pure churn for no behavioral
+// difference.
 // ---------------------------------------------------------------------------
-function drawEventSelectCard(ctx, x, y, w, h, { title, subtitle, accent, hovered, drawTeaser }) {
-  uiRoundRect(ctx, x, y, w, h, 10);
-  ctx.fillStyle = hovered ? '#1c2230' : '#141822';
-  ctx.fill();
-  ctx.strokeStyle = hovered ? accent : '#30384a';
-  ctx.lineWidth = hovered ? 3 : 1;
+
+// One zone of the Event Map — an organic landmass blob (same construction
+// every World Map biome region's own blob uses) with a boss-silhouette
+// decor, plus the same name/marker-line-and-dot/Play-button card the World
+// Map draws over each of its own region pins, so clicking into an event
+// here really does feel like "the same click-a-marker-to-play pattern" as
+// the biome map, just on different art.
+function drawEventMapZone(ctx, { cx, cy, rx, ry, areaX, areaY, fillColor, strokeColor, title, subtitle, regionId, drawDecor, hovered }) {
+  const points = buildRingPoints(cx, cy, rx, ry, LAND_BLOB_FACTORS);
+
+  ctx.save();
+  drawSmoothBlobPath(ctx, points);
+  ctx.clip();
+  ctx.fillStyle = fillColor;
+  ctx.fillRect(areaX, areaY, logicalWidth - areaX, logicalHeight - areaY);
+  applyBlobShading(ctx, cx, cy, Math.min(rx, ry));
+  drawGrain(ctx, WORLD_MAP_GRAIN_SPECKS, areaX, areaY, fillColor, 3);
+  ctx.restore();
+
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = hovered ? 3 : 2;
   if (hovered) {
-    ctx.shadowColor = accent;
-    ctx.shadowBlur = 14;
+    ctx.shadowColor = strokeColor;
+    ctx.shadowBlur = 16;
   }
+  drawSmoothBlobPath(ctx, points);
   ctx.stroke();
   ctx.shadowBlur = 0;
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, w, h * 0.62);
-  ctx.clip();
-  ctx.fillStyle = '#0a0c12';
-  ctx.fillRect(x, y, w, h * 0.62);
-  drawTeaser(ctx, x + w / 2, y + h * 0.33, h * 0.26);
-  ctx.restore();
+  drawDecor(ctx, cx, cy, Math.min(rx, ry) * 0.62);
 
-  ctx.fillStyle = '#f0f0f0';
-  ctx.font = 'bold 20px sans-serif';
+  const cardTop = Math.max(areaY + 4, cy - ry - 76);
+  const cardBottom = cardTop + 54;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(cx, cardBottom);
+  ctx.lineTo(cx, cy - ry - 4);
+  ctx.stroke();
+  ctx.fillStyle = strokeColor;
+  ctx.beginPath();
+  ctx.arc(cx, cy - ry, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#f8f8f8';
+  ctx.font = 'bold 15px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  ctx.fillText(title, x + w / 2, y + h * 0.66);
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+  ctx.shadowBlur = 4;
+  ctx.fillText(title, cx, cardTop);
 
-  ctx.fillStyle = '#9aa0ae';
-  ctx.font = '13px sans-serif';
-  ctx.fillText(subtitle, x + w / 2, y + h * 0.66 + 26);
-  ctx.textAlign = 'left';
+  ctx.fillStyle = '#c2c8d4';
+  ctx.font = '11px sans-serif';
+  ctx.fillText(subtitle, cx, cardTop + 18);
+  ctx.shadowBlur = 0;
+
+  const playWidth = 100;
+  const playHeight = 26;
+  const playX = cx - playWidth / 2;
+  const playY = cardTop + 32;
+  uiDrawButton(ctx, { x: playX, y: playY, w: playWidth, h: playHeight, label: 'Play', state: 'accent', hovered });
+  uiRegisterRegion(regionId, playX, playY, playWidth, playHeight, {});
 }
 
 function renderEventSelect(ctx) {
   uiBeginFrame();
-  drawMenuTitle(ctx, 'Events', 'Pick a special event stage — a single continuous run to round 50.');
+  ctx.fillStyle = '#0a0916';
+  ctx.fillRect(0, 0, logicalWidth, logicalHeight);
+  drawHollowSplashStars(ctx, logicalWidth, logicalHeight, menuGlowTime);
 
-  const cardWidth = Math.min(300, (logicalWidth - 90) / 2);
-  const cardHeight = 300;
-  const gap = 30;
-  const totalWidth = cardWidth * 2 + gap;
-  const startX = logicalWidth / 2 - totalWidth / 2;
-  const cardY = 130;
+  drawMenuTitle(ctx, 'Event Map', 'Pick a special event stage — a single continuous run to round 50.', true);
+
+  const areaX = 60;
+  const areaY = 110;
+  const areaWidth = logicalWidth - areaX * 2;
+  const areaHeight = logicalHeight - areaY - 70;
+
+  const zoneRx = areaWidth * 0.19;
+  const zoneRy = areaHeight * 0.34;
+  const zoneCy = areaY + areaHeight * 0.5;
 
   const hollowHovered = Boolean(hoverRegion) && hoverRegion.id === 'eventselect:hollow';
-  drawEventSelectCard(ctx, startX, cardY, cardWidth, cardHeight, {
-    title: 'The Hollow Event',
+  drawEventMapZone(ctx, {
+    cx: areaX + areaWidth * 0.27,
+    cy: zoneCy,
+    rx: zoneRx,
+    ry: zoneRy,
+    areaX,
+    areaY,
+    fillColor: '#241b33',
+    strokeColor: '#ff6e14',
+    title: 'The Hollow',
     subtitle: 'The Hollow Crow awaits',
-    accent: '#ff6e14',
+    regionId: 'eventselect:hollow',
     hovered: hollowHovered,
-    drawTeaser: (c, cx, cy, r) => drawHollowCrow(c, { x: cx, y: cy, radius: r, color: MAP_ROSTERS.hollow.bossTypes[2].color }),
+    drawDecor: (c, cx, cy, r) => drawHollowCrow(c, { x: cx, y: cy, radius: r, color: MAP_ROSTERS.hollow.bossTypes[2].color }),
   });
-  uiRegisterRegion('eventselect:hollow', startX, cardY, cardWidth, cardHeight, {});
 
   const blizzardHovered = Boolean(hoverRegion) && hoverRegion.id === 'eventselect:blizzard';
-  const blizzardX = startX + cardWidth + gap;
-  drawEventSelectCard(ctx, blizzardX, cardY, cardWidth, cardHeight, {
-    title: 'The Blizzard Event',
+  drawEventMapZone(ctx, {
+    cx: areaX + areaWidth * 0.73,
+    cy: zoneCy,
+    rx: zoneRx,
+    ry: zoneRy,
+    areaX,
+    areaY,
+    fillColor: '#c7e4ef',
+    strokeColor: '#2f7a9c',
+    title: 'The Blizzard',
     subtitle: 'The Woolly Mammoth awaits',
-    accent: '#7ec8e3',
+    regionId: 'eventselect:blizzard',
     hovered: blizzardHovered,
-    drawTeaser: (c, cx, cy, r) => drawWoollyMammoth(c, { x: cx, y: cy, radius: r, color: MAP_ROSTERS.blizzard.bossTypes[2].color }),
+    drawDecor: (c, cx, cy, r) => drawWoollyMammoth(c, { x: cx, y: cy, radius: r, color: MAP_ROSTERS.blizzard.bossTypes[2].color }),
   });
-  uiRegisterRegion('eventselect:blizzard', blizzardX, cardY, cardWidth, cardHeight, {});
 
   const backWidth = 120;
-  const backY = cardY + cardHeight + 30;
+  const backY = logicalHeight - 54;
   const backHovered = Boolean(hoverRegion) && hoverRegion.id === 'eventselect:menu';
   uiDrawButton(ctx, {
     x: logicalWidth / 2 - backWidth / 2,
     y: backY,
     w: backWidth,
     h: 32,
-    label: '← Back',
+    label: '← Town',
     hovered: backHovered,
   });
   uiRegisterRegion('eventselect:menu', logicalWidth / 2 - backWidth / 2, backY, backWidth, 32, {});

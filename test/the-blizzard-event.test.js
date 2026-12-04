@@ -179,7 +179,11 @@ test("'start:adventure' now opens the event-select screen, listing both events",
   assert.equal(game.getGameState(), 'eventSelect');
 });
 
-test('renderEventSelect never throws, with or without a hovered card', () => {
+// renderEventSelect now draws the Event Map scene (2 clickable zones)
+// rather than the old 2-card list — see test/event-map.test.js for that
+// screen's own dedicated coverage; this is just the pre-existing smoke
+// test confirming it still renders fine either way.
+test('renderEventSelect never throws, with or without a hovered zone', () => {
   const game = loadFullGameContext();
   game.activateRegion({ id: 'start:adventure', data: {} });
   const ctx = makeNoopCtx();
