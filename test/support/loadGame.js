@@ -344,6 +344,10 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       getBoomBursts: () => boomBursts,
       BOOMING_BANANAS_FUSE_SECONDS, BOOM_BURST_DURATION,
       drawBoomingBananas, drawBoomBurst,
+      // Thorns (new shop item): lets a test drive the actual touch-trigger
+      // logic directly (updateThorns) and call its own draw function, same
+      // pattern as Booming Bananas just above.
+      updateThorns, drawThorns,
       getMapPaths: () => MAP_PATHS,
       getSelectedMap: () => selectedMap,
       setSelectedMap: (map) => { selectedMap = map; },

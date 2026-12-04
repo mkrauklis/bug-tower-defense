@@ -282,6 +282,13 @@ const SHOP_ITEMS = [
   // whether it shows up as a clickable tile here is gated, by
   // getVisibleShopItems() below, until that one-time unlock is bought.
   { typeKey: 'boomingBananas', name: 'Booming Bananas', cost: 25 },
+  // Thorns (new shop item, relayed from the peer session): a second
+  // one-shot consumable placeable, same shape as Booming Bananas above —
+  // click-to-place, $25 cash, ungated (unlike Booming Bananas, no Barks
+  // Shop unlock was asked for this one). See TOWER_TYPES.thorns
+  // (towers.js) for the touch-trigger mechanic and updateThorns() below
+  // for the trigger logic.
+  { typeKey: 'thorns', name: 'Thorns', cost: 25 },
 ];
 
 function getShopItemCost(item) {
@@ -339,6 +346,25 @@ function updateBoomingBananas(deltaSeconds) {
     if (selectedTower === tower) selectedTower = null; // same cleanup the sell-tower handler does
   });
   towers = towers.filter((tower) => !detonated.includes(tower));
+}
+
+// Thorns (new shop item, relayed from the peer session): a touch-trigger
+// one-shot trap, not a timed fuse — the FIRST enemy found within its own
+// small trigger radius takes a flat hit and the trap is consumed, the
+// exact same "step on it, single enemy, one-shot" shape Rose's own Root
+// Path traps already use (see updateTowerRoots()/ROOT_TRIGGER_RADIUS
+// above), just filtering the standalone `towers` array directly instead
+// of a per-tower `.roots` sub-list. No deltaSeconds needed — there's no
+// timer, just a proximity check — ticked every frame regardless.
+function updateThorns() {
+  towers = towers.filter((tower) => {
+    if (tower.type !== 'thorns') return true;
+    const [victim] = getEnemiesInRadius(tower.x, tower.y, TOWER_TYPES.thorns.baseStats.range);
+    if (!victim) return true;
+    damageEnemy(victim, TOWER_TYPES.thorns.baseStats.damage, tower);
+    if (selectedTower === tower) selectedTower = null; // same cleanup the sell-tower handler does
+    return false; // consumed either way — a one-shot trap, same as a root
+  });
 }
 
 // Visual-only detonation flashes (new feature) — same small standalone
@@ -1297,11 +1323,13 @@ function getStrongestAuraFor(targetTower) {
 }
 
 function updateTowerAttack(tower, x, y, deltaSeconds) {
-  // Booming Bananas (new feature): a one-shot consumable, not an attacking
-  // tower — its own fuse/detonation is handled entirely by
-  // updateBoomingBananas() instead. Checked first, before any of the aura/
-  // Fertilizer lookups below run for no reason.
-  if (tower.type === 'boomingBananas') return;
+  // Consumables (Booming Bananas, Thorns): one-shot placeables, not
+  // attacking towers — each has its own dedicated update function
+  // (updateBoomingBananas()/updateThorns() below) instead. Checked
+  // generically via the same `consumable` flag every other consumable-only
+  // code path reads (see TOWER_TYPES.boomingBananas/thorns' own comments),
+  // first, before any of the aura/Fertilizer lookups below run for no reason.
+  if (TOWER_TYPES[tower.type].consumable) return;
   // Enable Path's aura buffs a tower's *primary* attack only (range/
   // damage/interval) — the same scoping the old ladybug damage-boost used
   // ("your towers hit harder," not every damage source in the game, so
@@ -2050,15 +2078,16 @@ function update(deltaSeconds) {
   // attacking this same frame, so a tower that just walked into range
   // can fire immediately rather than waiting a frame. No-op on every
   // map before Deep Forest.
-  // Booming Bananas (new feature) never walks — a planted bomb, not a
-  // creature — so it's excluded here the same way every other per-tower
-  // loop below excludes it, via its own early-return/filter.
+  // Consumables (Booming Bananas, Thorns) never walk — planted ground
+  // items, not creatures — so they're excluded here via the same generic
+  // `consumable` flag updateTowerAttack() above reads.
   if (MAP_OPEN_FIELD) {
     towers.forEach((tower) => {
-      if (tower.type !== 'boomingBananas') updateTowerMovement(tower, deltaSeconds);
+      if (!TOWER_TYPES[tower.type].consumable) updateTowerMovement(tower, deltaSeconds);
     });
   }
   updateBoomingBananas(deltaSeconds);
+  updateThorns();
   updateBoomBursts(deltaSeconds);
   updateDirtTrailMarks(deltaSeconds);
   // Checked every frame (cheap — a terrain check plus a modulo; see

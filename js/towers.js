@@ -1342,6 +1342,40 @@ const TOWER_TYPES = {
     consumable: true,
     upgradePaths: [null, null, null],
   },
+  // Thorns (new shop item, relayed from the peer session): a one-shot,
+  // consumable placeable — click-to-place exactly like Booming Bananas
+  // (same SHOP_ITEMS/selectedShopItem/handleCanvasTap flow, `consumable:
+  // true` opting it out of the same attack/walking/upgrade machinery —
+  // see Booming Bananas' own comment above for the fuller explanation of
+  // that shared shape). Unlike Booming Bananas' timed-fuse AoE, this is a
+  // touch trigger: the FIRST enemy that steps within its own small
+  // `baseStats.range` is dealt a single flat hit and the trap disappears
+  // — the exact same "step on it, one enemy, one-shot" shape Rose's own
+  // Root Path traps already use (see updateThorns()/ROOT_TRIGGER_RADIUS
+  // in game.js), just as its own standalone shop-bought placeable rather
+  // than a sub-effect spawned by a Rose. `baseStats.range` here is
+  // deliberately the trigger radius, not a targeting range (this never
+  // attacks) — same "reuse the existing shop-placement hover preview for
+  // free" reasoning Booming Bananas' own range already relies on.
+  // Judgment calls (flagged back per the request's own ask): cost $25,
+  // same as Booming Bananas (a cheap, one-shot consumable, not a standing
+  // investment); a 16px trigger radius, close to Root Path's own 14px
+  // ROOT_TRIGGER_RADIUS since both represent "an enemy's center is
+  // standing on this spot"; and ground-spike art (drawThorns below) —
+  // a small dirt mound with a tight cluster of sharp triangular spikes,
+  // clearly a ground hazard rather than a growing plant or a bomb.
+  thorns: {
+    name: 'Thorns',
+    baseStats: {
+      damage: 10,
+      size: 14,
+      color: '#6d4c3a',
+      range: 16, // the step-on trigger radius — see the top comment above
+      attackInterval: 0,
+    },
+    consumable: true,
+    upgradePaths: [null, null, null],
+  },
   // Prodigies (direct request, reworked from an earlier standalone-tower
   // design to an UPGRADE instead): one ultimate, 4th-tier form per base
   // type (Sunflower/Rose/Mushroom). Once a tower of one of these 3
@@ -2263,6 +2297,7 @@ const TOWER_LEG_COUNT = {
   arcticWillow: 4,
   bananaPlant: 4,
   boomingBananas: 0, // a planted bomb sitting on the ground, not a walking creature
+  thorns: 0, // a planted ground trap, not a walking creature
 };
 const DEFAULT_TOWER_WALK_SPEED = 14;
 const DEFAULT_TOWER_LEG_COUNT = 4;
@@ -2520,6 +2555,8 @@ function renderTower(ctx, tower, x, y, time) {
     );
   } else if (tower.type === 'boomingBananas') {
     drawBoomingBananas(ctx, x, y, size, tower.stats.color, tower.fuseProgress, time);
+  } else if (tower.type === 'thorns') {
+    drawThorns(ctx, x, y, size, tower.stats.color);
   } else if (tower.type === 'amorphophallusTitanum') {
     // The gas ring is drawn first/behind the flower itself — same
     // "ambient effect renders under the tower's own body" convention
@@ -4114,6 +4151,56 @@ function drawBoomingBananas(ctx, x, y, size, color, fuseProgress, time) {
   ctx.arc(fuseTipX, fuseTipY, size * (0.09 + fuseProgress * 0.08), 0, Math.PI * 2);
   ctx.fill();
   ctx.shadowBlur = 0;
+}
+
+// Thorns (new shop item, relayed from the peer session): a small dirt
+// mound with a tight cluster of sharp triangular spikes, clearly a ground
+// hazard rather than a growing plant or a planted bomb. No fuse/timer to
+// animate (it's a touch trigger, not a timed detonation — see
+// TOWER_TYPES.thorns' own comment), so unlike drawBoomingBananas this
+// takes no time/fuseProgress — just (ctx, x, y, size, color).
+function drawThorns(ctx, x, y, size, color) {
+  // The dirt mound it's sitting on, same flat-shape/blob-shading
+  // convention drawBoomingBananas' own mound uses.
+  ctx.fillStyle = '#4a3b24';
+  ctx.beginPath();
+  ctx.ellipse(x, y + size * 0.3, size * 0.85, size * 0.3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  applyBlobShading(ctx, x, y + size * 0.3, size * 0.8);
+
+  // A tight cluster of jagged spikes, varying height/angle so it reads as
+  // a scattered hazard rather than a single neat shape.
+  const spikeCount = 5;
+  const darker = shadeColor(color, -16);
+  const lighter = shadeColor(color, 20);
+  for (let i = 0; i < spikeCount; i += 1) {
+    const t = i / (spikeCount - 1);
+    const sx = x + (t - 0.5) * size * 0.9;
+    const tilt = (t - 0.5) * 0.5;
+    const spikeHeight = size * (0.55 + (i % 2 === 0 ? 0.18 : 0));
+    const spikeWidth = size * 0.22;
+    const baseY = y + size * 0.18 - Math.abs(t - 0.5) * size * 0.08;
+
+    ctx.fillStyle = i % 2 === 0 ? color : darker;
+    ctx.save();
+    ctx.translate(sx, baseY);
+    ctx.rotate(tilt);
+    ctx.beginPath();
+    ctx.moveTo(-spikeWidth / 2, 0);
+    ctx.lineTo(0, -spikeHeight);
+    ctx.lineTo(spikeWidth / 2, 0);
+    ctx.closePath();
+    ctx.fill();
+    // A thin lighter edge down one side of each spike, so it reads as a
+    // sharp faceted point rather than a flat silhouette.
+    ctx.strokeStyle = lighter;
+    ctx.lineWidth = Math.max(1, size * 0.03);
+    ctx.beginPath();
+    ctx.moveTo(0, -spikeHeight);
+    ctx.lineTo(spikeWidth / 2, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 // Booming Bananas' own detonation burst (new feature): a bright flash plus
