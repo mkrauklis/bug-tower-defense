@@ -3856,6 +3856,43 @@ function getMapDifficultyLabel(terrain) {
   return { label: 'Easy', color: '#8bc34a' };
 }
 
+// Events pin (direct follow-up request, relayed from the peer session): a
+// second entry point into the existing event-select screen (gameState
+// 'eventSelect', the same screen the Town dock/boat already opens — see
+// its own 'start:adventure' handler in activateRegion()), placed directly
+// on the World Map. Same name/badge/Play marker pattern every biome pin
+// below already uses — just not one of WORLD_MAP_REGION_LAYOUT's own
+// entries (map.js), since it isn't tied to any single MAP_TYPE_ORDER map.
+// Judgment call on placement: parked in the island's own open-ocean
+// northwest quadrant, the one area none of the 6 land regions or 2 water
+// bays already occupy (see WORLD_MAP_REGION_LAYOUT's own fx/fy for
+// everyone else's spot) — reads as its own distinct thing floating in the
+// sea, not crowded against an existing pin. Flagged back per the
+// request's own ask.
+const EVENTS_PIN_LAYOUT = { fx: -0.62, fy: -0.82 };
+
+// Small red pennant-on-a-pole — "keep it simple... a small red pennant
+// shape is fine" — (x, y) is the flag's own base (where its pole meets
+// the ground), same "origin at the anchor point" convention every other
+// small icon helper in this file follows.
+function drawEventPinFlag(ctx, x, y, size) {
+  ctx.save();
+  ctx.strokeStyle = '#c9c9c9';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x, y - size * 2.1);
+  ctx.stroke();
+  ctx.fillStyle = '#e5392d';
+  ctx.beginPath();
+  ctx.moveTo(x, y - size * 2.1);
+  ctx.lineTo(x + size * 1.4, y - size * 1.65);
+  ctx.lineTo(x, y - size * 1.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 function renderWorldMap(ctx) {
   uiBeginFrame();
   ctx.fillStyle = '#10131a';
@@ -3930,6 +3967,74 @@ function renderWorldMap(ctx) {
     });
     uiRegisterRegion(playRegionId, playX, playY, playWidth, playHeight, { map });
   });
+
+  // The Events pin — same marker pattern as every biome pin above (name/
+  // badge/button stacked over a marker line + dot), floating in open
+  // water since it isn't one of listAllMaps()' own entries. See
+  // EVENTS_PIN_LAYOUT's own comment for the placement/featured-event
+  // reasoning.
+  {
+    const eventsHovered = Boolean(hoverRegion) && hoverRegion.id === 'worldmap:events';
+    const spotX = cx + EVENTS_PIN_LAYOUT.fx * islandRx * 1.2;
+    const spotY = cy + EVENTS_PIN_LAYOUT.fy * islandRy * 1.2;
+    const cardTop = Math.max(areaY + 4, spotY - 76);
+    const cardBottom = cardTop + 54;
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(spotX, cardBottom);
+    ctx.lineTo(spotX, spotY - 4);
+    ctx.stroke();
+    ctx.fillStyle = '#e5392d';
+    ctx.beginPath();
+    ctx.arc(spotX, spotY, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#f8f8f8';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+    ctx.shadowBlur = 4;
+    ctx.fillText('Events', spotX, cardTop);
+
+    // Small red flag + "EVENT" badge in place of the difficulty line every
+    // biome pin shows there — Events has no difficulty tier of its own;
+    // this calls out the currently-active/featured event (The Blizzard
+    // Event) as live, distinct from the permanent biome pins. Centered as
+    // one flag+text group via measureText, same "measure, don't guess"
+    // convention drawHollowEventLogo's own spike row already follows.
+    ctx.font = 'bold 10px sans-serif';
+    const badgeLabel = 'EVENT';
+    const badgeTextWidth = ctx.measureText(badgeLabel).width || 30;
+    const flagSize = 4;
+    const badgeGap = 4;
+    const badgeWidth = flagSize * 1.4 + badgeGap + badgeTextWidth;
+    const badgeLeft = spotX - badgeWidth / 2;
+    const badgeY = cardTop + 19;
+    drawEventPinFlag(ctx, badgeLeft, badgeY, flagSize);
+    ctx.fillStyle = '#ff6e55';
+    ctx.textAlign = 'left';
+    ctx.fillText(badgeLabel, badgeLeft + flagSize * 1.4 + badgeGap, cardTop + 15);
+    ctx.textAlign = 'center';
+    ctx.shadowBlur = 0;
+
+    const playWidth = 78;
+    const playHeight = 22;
+    const playX = spotX - playWidth / 2;
+    const playY = cardTop + 30;
+    uiDrawButton(ctx, {
+      x: playX,
+      y: playY,
+      w: playWidth,
+      h: playHeight,
+      label: 'View',
+      state: 'accent',
+      hovered: eventsHovered,
+    });
+    uiRegisterRegion('worldmap:events', playX, playY, playWidth, playHeight, {});
+  }
 
   const backWidth = 120;
   const backY = logicalHeight - 54;
@@ -5405,6 +5510,7 @@ function getTooltipLines(region) {
   if (region.id === 'eventselect:menu') return ['Back to town.'];
   if (region.id === 'start:worldMap') return ['Open the World Map.', 'Pick a biome, then start a run.'];
   if (region.id === 'worldmap:back') return ['Back to town.'];
+  if (region.id === 'worldmap:events') return ['Browse the special event stages.', 'Featured now: The Blizzard Event.'];
   if (region.id.startsWith('worldmap:play:')) {
     const map = region.data.map;
     const difficulty = getMapDifficultyLabel(map.terrain);
@@ -5675,6 +5781,11 @@ function activateRegion(region) {
   if (region.id.startsWith('worldmap:play:')) {
     selectedMap = region.data.map;
     gameState = 'modeSelect';
+    return;
+  }
+
+  if (region.id === 'worldmap:events') {
+    gameState = 'eventSelect';
     return;
   }
 

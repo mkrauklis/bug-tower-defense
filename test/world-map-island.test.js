@@ -79,3 +79,48 @@ test('renderWorldMap draws the island backdrop and one pin per real terrain map,
     game.activateRegion({ id: 'start:worldMap' }); // back to the World Map for the next map
   });
 });
+
+// --- Events pin (direct follow-up request, relayed from the peer session) -
+// "add 'Events' as its own marker/pin on the World Map... clicking it
+// opens the existing event-select screen... same as the dock/boat route
+// does today." Floats in open water (EVENTS_PIN_LAYOUT) rather than being
+// one of WORLD_MAP_REGION_LAYOUT's own biome entries, since it isn't tied
+// to a single MAP_TYPE_ORDER map.
+
+test('EVENTS_PIN_LAYOUT sits outside every real biome/bay region, so the pin reads as its own separate marker', () => {
+  const game = loadFullGameContext();
+  assert.equal(typeof game.EVENTS_PIN_LAYOUT.fx, 'number');
+  assert.equal(typeof game.EVENTS_PIN_LAYOUT.fy, 'number');
+  Object.values(game.WORLD_MAP_REGION_LAYOUT).forEach((region) => {
+    const dx = game.EVENTS_PIN_LAYOUT.fx - region.fx;
+    const dy = game.EVENTS_PIN_LAYOUT.fy - region.fy;
+    assert.ok(Math.sqrt(dx * dx + dy * dy) > 0.25, 'must not sit on top of an existing biome/bay pin');
+  });
+});
+
+test('drawEventPinFlag renders without throwing, at a few sizes', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  assert.doesNotThrow(() => game.drawEventPinFlag(ctx, 0, 0, 4));
+  assert.doesNotThrow(() => game.drawEventPinFlag(ctx, 50, 80, 10));
+});
+
+test("the Events pin's own region opens the event-select screen, same as the Town dock/boat route, and renderWorldMap draws it without throwing", () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  game.activateRegion({ id: 'start:worldMap' });
+  assert.doesNotThrow(() => game.renderWorldMap(ctx));
+
+  game.activateRegion({ id: 'worldmap:events' });
+  assert.equal(game.getGameState(), 'eventSelect');
+});
+
+test("the dock/boat route into events is untouched — both entry points land on the exact same event-select screen", () => {
+  const game = loadFullGameContext();
+  game.activateRegion({ id: 'start:adventure' });
+  assert.equal(game.getGameState(), 'eventSelect');
+
+  game.activateRegion({ id: 'start:worldMap' });
+  game.activateRegion({ id: 'worldmap:events' });
+  assert.equal(game.getGameState(), 'eventSelect');
+});
