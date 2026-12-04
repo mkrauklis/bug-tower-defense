@@ -275,6 +275,11 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       getSelectedShopItem: () => selectedShopItem,
       setSelectedShopItem: (item) => { selectedShopItem = item; },
       SHOP_ITEMS, getShopItemCost, isTowerPlacementBlocked, getTowerVisualSize,
+      // Booming Bananas' own Barks Shop card (direct follow-up request):
+      // lets a test confirm the in-run build-shop panel's own visible-tile
+      // filter actually gates it before/after the unlock, same shape as
+      // isTowerPlacementBlocked above.
+      getVisibleShopItems,
       // Avalanche Path (Arctic Willow's 3rd path) follow-up: lets a test
       // exercise the real tower-rendering dispatch directly, the same
       // "renderX never throws" pattern this test suite already uses

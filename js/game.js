@@ -276,11 +276,27 @@ const SHOP_ITEMS = [
   // a cash cost, same currency every other shop item uses (not Barks),
   // deliberately well under Sunflower's $50 (the cheapest PERSISTENT
   // tower) since this is spent once per use, not a standing investment.
+  // Direct follow-up request: now also sold as a one-time Barks Shop
+  // unlock (BARKS_SHOP_ITEMS, same screen as Pesticide/Fertilizer) —
+  // this entry/cost/behavior are completely unchanged by that; only
+  // whether it shows up as a clickable tile here is gated, by
+  // getVisibleShopItems() below, until that one-time unlock is bought.
   { typeKey: 'boomingBananas', name: 'Booming Bananas', cost: 25 },
 ];
 
 function getShopItemCost(item) {
   return item.cost;
+}
+
+// Which SHOP_ITEMS entries actually show up as clickable tiles in the
+// in-run build-shop panel (see its own render loop below). Every item is
+// visible by default — Booming Bananas is the one exception, gated
+// behind its own Barks Shop unlock (see BARKS_SHOP_ITEMS' own comment on
+// this item for why: a Barks purchase here just gates whether it shows
+// up at all, not a second purchase flow). SHOP_ITEMS itself, and every
+// other lookup against it (cost, placement, tests), is untouched.
+function getVisibleShopItems() {
+  return SHOP_ITEMS.filter((item) => item.typeKey !== 'boomingBananas' || isBarksItemUnlocked('boomingBananas'));
 }
 
 // Booming Bananas (new feature, relayed from the peer session): a one-shot
@@ -582,6 +598,31 @@ const BARKS_SHOP_ITEMS = [
     name: 'Fertilizer',
     cost: 100,
     description: 'Activatable in any run: click a placed tower to boost its attack speed by 25% for the next 10 rounds.',
+  },
+  // Booming Bananas (new feature, relayed from the peer session): "make
+  // Booming Bananas purchasable from the Barks Shop, as an item card...
+  // instead of (or in addition to) however it's currently exposed in the
+  // build/placement UI." Unlike Pesticide/Fertilizer, Booming Bananas was
+  // ALREADY a real SHOP_ITEMS entry (the in-run build-shop panel), with
+  // its own $25 cash cost and click-to-place flow, unchanged by this —
+  // see this file's own "Booming Bananas" comment above SHOP_ITEMS. Judgment
+  // call on "buy then place": rather than inventing a second purchase
+  // flow (this screen can't "arm a placement cursor" — it isn't shown
+  // mid-run), this Barks card is a permanent UNLOCK, same shape as
+  // Pesticide/Fertilizer's own one-time purchase — it gates whether
+  // Booming Bananas appears in the in-run build-shop panel at all (see
+  // the `isBarksItemUnlocked('boomingBananas')` filter on SHOP_ITEMS'
+  // own render loop below), while the actual "buy then place" flow stays
+  // exactly the existing tower-placement click-to-place interaction,
+  // $25 cash per bomb, same as before. 50 Barks (same tier as Pesticide,
+  // not Fertilizer) since — like Pesticide — nothing about using it is
+  // cooldown-gated once unlocked, just cash-gated, same as any other
+  // shop item. Flagging this back per the request's own ask.
+  {
+    key: 'boomingBananas',
+    name: 'Booming Bananas',
+    cost: 50,
+    description: 'Unlocks Booming Bananas in the build Shop: a $25 one-shot placeable that explodes after 0.5s for 10 damage in its blast radius.',
   },
 ];
 
@@ -2594,7 +2635,7 @@ function renderShopSection(ctx, x, width, startY) {
 
   let tileX = x;
   let rowY = y;
-  SHOP_ITEMS.forEach((item) => {
+  getVisibleShopItems().forEach((item) => {
     if (tileX + SHOP_TILE_SIZE > x + width) {
       tileX = x;
       rowY += SHOP_TILE_SIZE + SHOP_TILE_GAP;
@@ -5025,9 +5066,31 @@ function drawFertilizerIcon(ctx, x, y, size) {
   });
 }
 
+// Booming Bananas' own Barks Shop icon reuses its REAL tower art
+// (renderTower against the same cached shop-preview tower the in-run
+// build-shop panel's own icons use) rather than hand-drawing a bespoke
+// icon — same "built from real output" rule this game's other preview
+// art already follows (the World Map/map-select previews, etc.), and it
+// means this icon can never visually drift from what the item actually
+// looks like once placed.
+function drawBoomingBananasIcon(ctx, x, y, size) {
+  const tower = getShopPreviewTower('boomingBananas');
+  ctx.save();
+  // Matches the in-run build-shop panel's own tile scale (SHOP_TILE_SIZE
+  // 60, drawn at 0.8x) so this card icon reads at a consistent size
+  // relative to the real tower, not arbitrarily bigger or smaller.
+  const scale = (size / SHOP_TILE_SIZE) * 0.8;
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.translate(-x, -y);
+  renderTower(ctx, tower, x, y, animationTime);
+  ctx.restore();
+}
+
 const BARKS_SHOP_ICONS = {
   pesticide: drawPesticideIcon,
   fertilizer: drawFertilizerIcon,
+  boomingBananas: drawBoomingBananasIcon,
 };
 
 function drawBarksShopItemIcon(ctx, key, x, y, size) {
@@ -5163,7 +5226,11 @@ function renderBarksShop(ctx) {
       y: buttonY,
       w: buttonWidth,
       h: buttonHeight,
-      label: owned ? 'Owned' : `Buy — $${item.cost}`,
+      // Barks, not cash — spelled out rather than "$" (direct follow-up
+      // fix, prompted by adding a second cash-costing item, Booming
+      // Bananas, to this same screen: a "$" here read as its real $25
+      // cash cost instead of this card's actual Barks price).
+      label: owned ? 'Owned' : `Buy — ${item.cost} Barks`,
       state: owned || !affordable ? 'disabled' : 'accent',
       hovered: Boolean(hoverRegion) && hoverRegion.id === regionId,
     });
@@ -5351,7 +5418,7 @@ function getTooltipLines(region) {
   if (region.id === 'barksshop:menu') return ['Back to the main menu.'];
   if (region.id.startsWith('barksshop:buy:')) {
     const item = region.data.item;
-    return [item.name, `$${item.cost}`, ...uiWrapText(ctx, item.description, 220)];
+    return [item.name, `${item.cost} Barks`, ...uiWrapText(ctx, item.description, 220)];
   }
 
   if (region.id === 'ability:pesticide') {

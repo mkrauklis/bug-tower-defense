@@ -16,6 +16,15 @@ const { loadFullGameContext } = require('./support/loadGame');
 // Toxic Bloom's pollenCloud radius 70, Root Pulse's 110), and banana-
 // cluster art themed off Banana Plant but ripe yellow, bundled, and lit
 // with a fuse rather than growing from a stem.
+//
+// Direct follow-up request: now ALSO sold as a one-time Barks Shop unlock
+// (same screen as Pesticide/Fertilizer) that gates whether it shows up as
+// a tile in the in-run build-shop panel at all — see test/barks.test.js
+// for that gate's own coverage. Nothing below this comment changed: the
+// SHOP_ITEMS entry/cost/placement flow this file covers are untouched,
+// and (deliberately) still reachable directly via setSelectedShopItem
+// regardless of the Barks unlock — only the build-shop panel's own
+// render loop reads the gate.
 
 test('Booming Bananas is a $25 cash shop item, cheaper than every persistent tower', () => {
   const game = loadFullGameContext();

@@ -599,3 +599,66 @@ test('every real Barks Shop item has its own themed icon, and an unknown key sti
   assert.doesNotThrow(() => game.drawBarksShopItemIcon(ctx, 'fertilizer', 0, 0, 48));
   assert.doesNotThrow(() => game.drawBarksShopItemIcon(ctx, 'not-a-real-item', 0, 0, 48));
 });
+
+// --- Booming Bananas' own Barks Shop card (direct follow-up request) -----
+// "make Booming Bananas purchasable from the Barks Shop, as an item card...
+// instead of (or in addition to) however it's currently exposed in the
+// build/placement UI." Judgment call (flagged back per the request's own
+// ask): rather than inventing a second "buy then place" flow for a screen
+// that isn't shown mid-run, this Barks card is a permanent UNLOCK — same
+// one-time-purchase shape as Pesticide/Fertilizer — that gates whether
+// Booming Bananas shows up as a tile in the existing in-run build-shop
+// panel at all (see getVisibleShopItems()); the actual placement flow
+// itself (SHOP_ITEMS entry, $25 cash cost, click-to-place) is completely
+// untouched — see test/booming-bananas.test.js for all of that, and its
+// own "the Barks unlock gates visibility only" test below confirming the
+// placement API itself was never touched by this gate.
+
+test('Booming Bananas is a real Barks Shop item, same shape as Pesticide/Fertilizer, distinct from its own $25 cash cost', () => {
+  const game = loadFullGameContext();
+  const item = game.BARKS_SHOP_ITEMS.find((i) => i.key === 'boomingBananas');
+  assert.ok(item, 'must be a real Barks Shop entry');
+  assert.equal(item.name, 'Booming Bananas');
+  assert.equal(typeof item.cost, 'number');
+  assert.notEqual(item.cost, game.SHOP_ITEMS.find((i) => i.typeKey === 'boomingBananas').cost, 'a distinct Barks price, not its $25 cash cost');
+});
+
+test("getVisibleShopItems hides Booming Bananas' build-shop tile until its own Barks unlock is bought, then shows it", () => {
+  const game = loadFullGameContext();
+  assert.equal(game.getVisibleShopItems().some((i) => i.typeKey === 'boomingBananas'), false, 'locked by default');
+  // Every other item is unaffected by this gate.
+  assert.equal(game.getVisibleShopItems().length, game.SHOP_ITEMS.length - 1);
+
+  game.setBarks(game.BARKS_SHOP_ITEMS.find((i) => i.key === 'boomingBananas').cost);
+  game.purchaseBarksItem('boomingBananas');
+  assert.equal(game.getVisibleShopItems().some((i) => i.typeKey === 'boomingBananas'), true);
+  assert.equal(game.getVisibleShopItems().length, game.SHOP_ITEMS.length);
+});
+
+test("the build-shop panel's own render loop draws from getVisibleShopItems(), not raw SHOP_ITEMS, so it draws fine with the tile count changing mid-run", () => {
+  const game = loadFullGameContext();
+  const ctx = new Proxy({}, { get: () => () => {} });
+  game.startGame('medium');
+
+  assert.doesNotThrow(() => game.renderUI(ctx));
+
+  game.setBarks(50);
+  game.purchaseBarksItem('boomingBananas');
+  assert.doesNotThrow(() => game.renderUI(ctx), 'must still draw fine once a new tile is unlocked mid-run');
+});
+
+test("the Barks unlock gates the build-shop panel's own visibility only — the real placement API (setSelectedShopItem/handleCanvasTap) was never touched by this gate, same as before this feature existed", () => {
+  const game = loadFullGameContext();
+  game.startGame('sandbox');
+  game.setMoney(1000);
+  // Deliberately NOT unlocked via Barks — confirms SHOP_ITEMS/placement
+  // itself has no new gate of its own; only the build-shop panel's own
+  // render loop (getVisibleShopItems) does.
+  assert.equal(game.isBarksItemUnlocked('boomingBananas'), false);
+
+  const item = game.SHOP_ITEMS.find((i) => i.typeKey === 'boomingBananas');
+  game.setSelectedShopItem(item);
+  game.handleCanvasTap(300, 300);
+  assert.equal(game.getTowers().length, 1);
+  assert.equal(game.getTowers()[0].type, 'boomingBananas');
+});
