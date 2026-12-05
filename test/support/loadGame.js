@@ -263,6 +263,14 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       isOnValidTowerGround,
       isPointInMagmaPool,
       renderUI, getSellRefund,
+      // Side-panel scroll (direct request: "make it so you can scroll down
+      // on the side bar while in any game") — lets a test drive the scroll
+      // position directly and read back the clamped max, same convention
+      // as every other mutable top-level binding below.
+      getPanelScrollY: () => panelScrollY,
+      setPanelScrollY: (value) => { panelScrollY = value; },
+      getPanelScrollMax: () => panelScrollMax,
+      clipRegionsToViewport,
       // Top-level \`let\`/\`const\` bindings from a vm-run classic script
       // aren't reachable off globalThis (same as a browser <script> tag),
       // so mutable state needs explicit getter/setter pairs rather than
@@ -427,6 +435,11 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       updateTowerGasRing, updateTowerBloom, spawnBloomAcidProjectile, BLOOM_OPEN_DURATION,
       applyLayout, getCanvas: () => canvas,
       getLayoutMode: () => layoutMode,
+      getPanelX: () => panelX,
+      getPanelY: () => panelY,
+      getPanelWidth: () => panelWidth,
+      getPanelHeight: () => panelHeight,
+      PANEL_PADDING,
       getLogicalWidth: () => logicalWidth,
       getLogicalHeight: () => logicalHeight,
       getWindow: () => window,

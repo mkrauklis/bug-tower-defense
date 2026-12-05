@@ -49,6 +49,24 @@ let panelHeight = PANEL_HEIGHT;
 let logicalWidth = WORLD_WIDTH + PANEL_WIDTH_SIDE;
 let logicalHeight = Math.max(WORLD_HEIGHT, PANEL_HEIGHT);
 
+// Side-panel scrolling (direct request: "make it so you can scroll down on
+// the side bar while in any game") — the panel's own content (Shop +
+// Selected Tower + Wave/Sandbox + Abilities) has always been able to grow
+// past PANEL_HEIGHT's fixed budget (see that constant's own comment on the
+// Auto-Continue button silently drawing itself off the bottom of the
+// canvas once that happened); rather than only ever bumping PANEL_HEIGHT
+// and re-verifying there's slack every time a section grows, the panel is
+// now an explicitly scrollable viewport: renderUI() clips to it and shifts
+// its content upward by panelScrollY before drawing, so content past the
+// fixed visible height is simply off-screen (scrolled), not clipped by the
+// canvas's own pixel buffer. panelScrollMax is recomputed every renderUI()
+// call from that frame's actual content height and used to clamp both the
+// wheel handler below and this value itself next frame — a one-frame lag
+// that's imperceptible and far simpler than measuring content height in a
+// separate pass before drawing it.
+let panelScrollY = 0;
+let panelScrollMax = 0;
+
 // Resizes the canvas and repositions the panel for the current viewport.
 // Narrow screens get the world and panel stacked (both full WORLD_WIDTH in
 // logical units, so every button keeps the same LOGICAL size as the
@@ -823,6 +841,7 @@ function startGame(modeKey) {
   money = STARTING_MONEY;
   playerHealth = PLAYER_STARTING_HEALTH;
   wildlife = createWildlifeSwarm(getActiveMap());
+  panelScrollY = 0; // fresh run (or switching between the Wave/Sandbox panel shapes) starts scrolled to the top
 
   if (currentMode.sandbox) {
     currentWave = [];
@@ -5826,6 +5845,27 @@ function renderBarksShop(ctx) {
 // listAllMaps(). Deep Forest/Marshland and the menu/mode-select screens
 // above are untouched.
 
+// Panel-scroll support: clamps every region registered since `fromIndex`
+// to the [top, bottom) viewport it was visually clipped to — dropping ones
+// scrolled fully out of view and shrinking ones straddling an edge down to
+// just their visible slice — since ui.js's own uiRegions has no notion of
+// a canvas clip rect and would otherwise let an invisible, scrolled-away
+// region win a click via its own "last-registered wins" hit-test rule.
+function clipRegionsToViewport(fromIndex, top, bottom) {
+  for (let i = uiRegions.length - 1; i >= fromIndex; i -= 1) {
+    const region = uiRegions[i];
+    const regionBottom = region.y + region.h;
+    if (regionBottom <= top || region.y >= bottom) {
+      uiRegions.splice(i, 1);
+      continue;
+    }
+    const clippedTop = Math.max(region.y, top);
+    const clippedBottom = Math.min(regionBottom, bottom);
+    region.y = clippedTop;
+    region.h = clippedBottom - clippedTop;
+  }
+}
+
 function renderUI(ctx) {
   uiBeginFrame();
 
@@ -5850,7 +5890,8 @@ function renderUI(ctx) {
   let y = panelY + PANEL_PADDING;
 
   // Small, low-profile — a nice-to-have, not worth eating much of the
-  // panel's height budget.
+  // panel's height budget. Drawn OUTSIDE the scroll clip below (a sticky
+  // header) so the way back to the menu is never scrolled out of reach.
   uiDrawButton(ctx, {
     x: contentX,
     y,
@@ -5867,14 +5908,66 @@ function renderUI(ctx) {
   uiRegisterRegion('menu-return', contentX, y, contentWidth, 20, {});
   y += 26;
 
-  y = renderShopSection(ctx, contentX, contentWidth, y);
-  y = renderSelectedTowerSection(ctx, contentX, contentWidth, y);
+  // Scrollable body (direct request: "make it so you can scroll down on
+  // the side bar while in any game") — Shop/Selected Tower/Wave-or-Sandbox/
+  // Abilities can together grow taller than the panel's own fixed
+  // PANEL_HEIGHT budget (see that constant's own comment); clipping to this
+  // rect and shifting the content up by panelScrollY turns that overflow
+  // into something the player can scroll to, instead of it silently never
+  // being drawn past the canvas's own bottom edge.
+  const scrollTop = y;
+  const scrollViewportHeight = panelY + panelHeight - PANEL_PADDING - scrollTop;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(panelX, scrollTop, panelWidth, scrollViewportHeight);
+  ctx.clip();
+
+  const scrollRegionStart = uiRegions.length;
+  let contentY = scrollTop - panelScrollY;
+  contentY = renderShopSection(ctx, contentX, contentWidth, contentY);
+  contentY = renderSelectedTowerSection(ctx, contentX, contentWidth, contentY);
   if (currentMode && currentMode.sandbox) {
-    y = renderSandboxSpawnSection(ctx, contentX, contentWidth, y);
+    contentY = renderSandboxSpawnSection(ctx, contentX, contentWidth, contentY);
   } else {
-    y = renderWaveSection(ctx, contentX, contentWidth, y);
+    contentY = renderWaveSection(ctx, contentX, contentWidth, contentY);
   }
-  renderBarksAbilitiesSection(ctx, contentX, contentWidth, y);
+  contentY = renderBarksAbilitiesSection(ctx, contentX, contentWidth, contentY);
+  ctx.restore();
+
+  // uiRegions (ui.js) has no idea a canvas clip was just applied — without
+  // this, a region scrolled up underneath the sticky "← Menu" button above
+  // (or down past the panel's own bottom edge) would still be hit-testable
+  // there, and "last-registered wins" (uiHitTest's own rule) means it would
+  // shadow whatever's actually visible at that spot. Clamping every region
+  // this scrollable block just registered to the viewport it was clipped
+  // to keeps a region clickable only where it's actually drawn.
+  clipRegionsToViewport(scrollRegionStart, scrollTop, scrollTop + scrollViewportHeight);
+
+  // contentY already has -panelScrollY baked in (every section renderer
+  // just adds fixed deltas onto whatever y it's handed) — adding
+  // panelScrollY back out gives the content's own NATURAL height, the same
+  // number regardless of the current scroll position, which is exactly
+  // what's needed to compute how much further there is left to scroll.
+  const contentHeight = contentY - scrollTop + panelScrollY;
+  panelScrollMax = Math.max(0, contentHeight - scrollViewportHeight);
+  panelScrollY = Math.max(0, Math.min(panelScrollY, panelScrollMax));
+
+  // Thin scrollbar track + thumb along the panel's right edge — only drawn
+  // once there's actually something to scroll to, so a short panel (e.g.
+  // Sandbox's own shorter section stack) looks exactly as it did before
+  // this feature existed.
+  if (panelScrollMax > 0) {
+    const trackX = panelX + panelWidth - 5;
+    uiRoundRect(ctx, trackX, scrollTop, 3, scrollViewportHeight, 1.5);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fill();
+
+    const thumbHeight = Math.max(24, (scrollViewportHeight / contentHeight) * scrollViewportHeight);
+    const thumbY = scrollTop + (panelScrollY / panelScrollMax) * (scrollViewportHeight - thumbHeight);
+    uiRoundRect(ctx, trackX, thumbY, 3, thumbHeight, 1.5);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.fill();
+  }
 
   const tooltipRegion = getActiveTooltipRegion();
   if (tooltipRegion) {
@@ -6404,9 +6497,25 @@ canvas.addEventListener('click', (event) => {
 canvas.addEventListener(
   'wheel',
   (event) => {
-    if (gameState !== 'mapSelect') return;
-    event.preventDefault();
-    mapCarouselIndex += event.deltaY > 0 ? 1 : -1;
+    if (gameState === 'mapSelect') {
+      event.preventDefault();
+      mapCarouselIndex += event.deltaY > 0 ? 1 : -1;
+      return;
+    }
+
+    // Side-panel scroll (direct request: "make it so you can scroll down
+    // on the side bar while in any game") — only while actually over the
+    // panel (not the game world), same area isWorldPoint() already
+    // distinguishes everywhere else touch/click handling cares about it.
+    // deltaY is used directly, same raw pixel units a normal page scroll
+    // already uses, rather than inventing a separate speed constant.
+    if (gameState === 'playing') {
+      const point = getCanvasPoint(event);
+      if (!isWorldPoint(point.x, point.y)) {
+        event.preventDefault();
+        panelScrollY = Math.max(0, Math.min(panelScrollMax, panelScrollY + event.deltaY));
+      }
+    }
   },
   { passive: false }
 );
