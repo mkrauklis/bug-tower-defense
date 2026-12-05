@@ -395,6 +395,14 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // this file.
       drawEventMapIsland,
       EVENT_MAP_REGION_LAYOUT,
+      // 2nd restyle correction (direct follow-up, relayed from the peer
+      // session): each region's decor swapped from its own boss creature
+      // to themed terrain (willow trees + rocks / snowy pine trees +
+      // mountains) — exported so a test can confirm these specific
+      // functions are what EVENT_MAP_REGION_LAYOUT's own drawDecor fields
+      // point to, and that they render without throwing.
+      drawHollowIslandDecor,
+      drawBlizzardIslandDecor,
       drawHollowSplashStars,
       renderBlizzardSplash,
       getBlizzardSplashTime: () => blizzardSplashTime,

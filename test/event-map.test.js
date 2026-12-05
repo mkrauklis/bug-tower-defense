@@ -18,6 +18,14 @@ const { loadFullGameContext } = require('./support/loadGame');
 // unchanged from both earlier versions — see test/the-hollow-event.test.js
 // and test/the-blizzard-event.test.js for the region-activation coverage
 // of those, which needed zero changes across any of these 3 passes.
+//
+// 4th pass (direct follow-up, relayed from the peer session): the two
+// islands' own decor — originally each event's own boss creature drawn
+// large (Hollow Crow / Woolly Mammoth) — is replaced with terrain
+// matching each event's theme instead: willow trees + rocks for The
+// Hollow, snowy pine trees + mountains for The Blizzard. Only the
+// island's own background decor changed; the name/marker-dot/Play-button
+// card and every region-activation path above are untouched.
 
 function makeNoopCtx() {
   return new Proxy(
@@ -164,4 +172,44 @@ test('the 2 regions are drawn with visibly distinct fill colors (Hollow dark, Bl
   game.renderEventSelect(ctx);
   assert.ok(fillStyles.includes('#241b33'), "the Hollow region's own dark color should get set as a fillStyle");
   assert.ok(fillStyles.includes('#c7e4ef'), "the Blizzard region's own icy color should get set as a fillStyle");
+});
+
+test("each region's own drawDecor points at its themed-terrain function, not the old boss-silhouette draw calls", () => {
+  const game = loadFullGameContext();
+  assert.equal(game.EVENT_MAP_REGION_LAYOUT.hollow.drawDecor, game.drawHollowIslandDecor);
+  assert.equal(game.EVENT_MAP_REGION_LAYOUT.blizzard.drawDecor, game.drawBlizzardIslandDecor);
+});
+
+test('drawHollowIslandDecor and drawBlizzardIslandDecor render without throwing, at a few radii', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  assert.doesNotThrow(() => game.drawHollowIslandDecor(ctx, 100, 100, 60));
+  assert.doesNotThrow(() => game.drawHollowIslandDecor(ctx, 0, 0, 1));
+  assert.doesNotThrow(() => game.drawBlizzardIslandDecor(ctx, 100, 100, 60));
+  assert.doesNotThrow(() => game.drawBlizzardIslandDecor(ctx, 0, 0, 1));
+});
+
+test("drawEventMapIsland's per-region decor pass calls each region's own themed-terrain function, not the boss-silhouette draw calls", () => {
+  const game = loadFullGameContext();
+  let hollowDecorCalls = 0;
+  let blizzardDecorCalls = 0;
+  const originalHollowDecor = game.EVENT_MAP_REGION_LAYOUT.hollow.drawDecor;
+  const originalBlizzardDecor = game.EVENT_MAP_REGION_LAYOUT.blizzard.drawDecor;
+  game.EVENT_MAP_REGION_LAYOUT.hollow.drawDecor = (...args) => {
+    hollowDecorCalls += 1;
+    return originalHollowDecor(...args);
+  };
+  game.EVENT_MAP_REGION_LAYOUT.blizzard.drawDecor = (...args) => {
+    blizzardDecorCalls += 1;
+    return originalBlizzardDecor(...args);
+  };
+
+  game.uiBeginFrame();
+  game.drawEventMapIsland(makeNoopCtx(), 44, 108, 700, 400, 0);
+
+  game.EVENT_MAP_REGION_LAYOUT.hollow.drawDecor = originalHollowDecor;
+  game.EVENT_MAP_REGION_LAYOUT.blizzard.drawDecor = originalBlizzardDecor;
+
+  assert.equal(hollowDecorCalls, 1);
+  assert.equal(blizzardDecorCalls, 1);
 });

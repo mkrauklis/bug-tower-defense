@@ -4672,10 +4672,11 @@ function renderHollowSplash(ctx) {
 // same smooth-blob construction (drawSmoothBlobPath/buildRingPoints/
 // LAND_BLOB_FACTORS, map.js) every World Map biome region already uses,
 // just with new colors/decor so this screen still reads as its own place
-// rather than a 3rd copy of the World Map. Each zone's decor silhouette
-// reuses each event's own boss draw function (drawHollowCrow/
-// drawWoollyMammoth) at a larger scale — the same "boss teaser" reuse the
-// old 2-card screen already did, carried over rather than thrown away.
+// rather than a 3rd copy of the World Map. Each zone's decor is themed
+// terrain matching its own event (see drawHollowIslandDecor/
+// drawBlizzardIslandDecor's own comment, just above
+// EVENT_MAP_REGION_LAYOUT, for why — a 2nd restyle correction, scrapping
+// the boss-silhouette decor this screen originally launched with).
 //
 // gameState stays 'eventSelect' and the region ids stay
 // 'eventselect:hollow'/'eventselect:blizzard'/'eventselect:menu' — only
@@ -4718,6 +4719,126 @@ const EVENT_MAP_OUTLINE_FACTORS = [
   0.75, 0.85, 1.0, 1.15, 1.25, 1.15, 1.0, 0.85,
 ];
 
+// 2nd restyle correction (direct follow-up, relayed from the peer
+// session): each region's decor used to be its own boss creature
+// (drawHollowCrow/drawWoollyMammoth, reused large from the old 2-card
+// screen) — replaced with terrain dressing matching each event's own
+// theme instead, same small flat-shape glyph convention
+// drawWorldMapRegionDecor (map.js) already uses per biome on the real
+// World Map, just with new silhouettes of their own rather than
+// reusing one of that function's existing biome cases (Hollow isn't
+// literally Deep Forest, Blizzard isn't literally Tundra). The boss
+// creatures themselves are untouched — drawHollowCrow/drawWoollyMammoth
+// still draw the big splash-screen illustration once a region's own
+// Play button is clicked; only this island's own background decor
+// changed. The name/marker-dot/Play-button card (drawEventMapPin) is
+// untouched too.
+function drawHollowIslandDecor(ctx, cx, cy, r) {
+  // Rocks first, low and slightly behind where the trees sit — same
+  // ellipse + applyBlobShading technique the World Map's own "caves"
+  // decor uses for its rock cluster.
+  [[-0.35, 0.4, 0.5], [0.3, 0.45, 0.4]].forEach(([dx, dy, s]) => {
+    const px = cx + dx * r;
+    const py = cy + dy * r;
+    // Lighter than the World Map's own "caves" rocks (#4a4a4a there) —
+    // this region's own background (#241b33) is much darker than the
+    // World Map's green ground, so a same-brightness grey nearly
+    // disappeared against it in live testing; brightened for contrast.
+    ctx.fillStyle = '#6b6478';
+    ctx.beginPath();
+    ctx.ellipse(px, py, r * 0.3 * s, r * 0.2 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    applyBlobShading(ctx, px, py, r * 0.25 * s);
+  });
+
+  // Willow trees: a drooping oval canopy with a few thin hanging
+  // strands curving outward and down, rather than Deep Forest's own
+  // upright triangular pine silhouette — reads as distinctly "weeping"
+  // even at this small a size.
+  [[-0.3, -0.2, 1], [0.35, -0.3, 0.8], [0.0, -0.05, 0.65]].forEach(([dx, dy, s]) => {
+    const px = cx + dx * r;
+    const py = cy + dy * r;
+    const h = r * 0.55 * s;
+
+    ctx.strokeStyle = '#4a3b2a';
+    ctx.lineWidth = 2 * s;
+    ctx.beginPath();
+    ctx.moveTo(px, py + h * 0.5);
+    ctx.lineTo(px, py - h * 0.1);
+    ctx.stroke();
+
+    ctx.fillStyle = '#4a5a3a';
+    ctx.beginPath();
+    ctx.ellipse(px, py - h * 0.35, h * 0.55, h * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Lighter sage than the canopy itself (not the darker shade a real
+    // weeping willow's inner strands would be) — same contrast-against-
+    // dark-background reasoning as the rocks above; a darker green was
+    // barely visible against this region's own near-black backdrop.
+    ctx.strokeStyle = '#6b8257';
+    ctx.lineWidth = 1 * s;
+    ctx.lineCap = 'round';
+    [-0.3, -0.05, 0.2].forEach((spread) => {
+      ctx.beginPath();
+      ctx.moveTo(px + spread * h * 0.8, py - h * 0.2);
+      ctx.quadraticCurveTo(px + spread * h, py + h * 0.25, px + spread * h * 0.7, py + h * 0.55);
+      ctx.stroke();
+    });
+  });
+}
+
+function drawBlizzardIslandDecor(ctx, cx, cy, r) {
+  // Mountains behind the trees — same snow-capped triangle shape the
+  // World Map's own "tundra" decor uses, just 2 overlapping peaks
+  // instead of 1 (plural "mountains", per the request).
+  [[-0.1, -0.35, 1], [0.4, -0.15, 0.7]].forEach(([dx, dy, s]) => {
+    const px = cx + dx * r;
+    const py = cy + dy * r;
+    const h = r * 0.6 * s;
+    ctx.fillStyle = '#9fc2d6';
+    ctx.beginPath();
+    ctx.moveTo(px, py - h * 0.7);
+    ctx.lineTo(px - h * 0.55, py + h * 0.3);
+    ctx.lineTo(px + h * 0.55, py + h * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f4fbff';
+    ctx.beginPath();
+    ctx.moveTo(px, py - h * 0.7);
+    ctx.lineTo(px - h * 0.2, py - h * 0.2);
+    ctx.lineTo(px + h * 0.2, py - h * 0.2);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  // Snowy pine trees: the same upright triangular silhouette Deep
+  // Forest's own decor uses, just with a dusting of white at the tip
+  // instead of solid green all the way up, so it reads as snow-covered
+  // rather than a plain reused forest glyph.
+  [[-0.35, 0.3, 1], [0.3, 0.35, 0.8], [0.0, 0.42, 0.6]].forEach(([dx, dy, s]) => {
+    const px = cx + dx * r;
+    const py = cy + dy * r;
+    const h = r * 0.5 * s;
+    ctx.fillStyle = '#3f5a3f';
+    ctx.fillRect(px - h * 0.07, py, h * 0.14, h * 0.3);
+    ctx.fillStyle = '#2d4f3a';
+    ctx.beginPath();
+    ctx.moveTo(px, py - h * 0.9);
+    ctx.lineTo(px - h * 0.4, py + h * 0.05);
+    ctx.lineTo(px + h * 0.4, py + h * 0.05);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f4fbff';
+    ctx.beginPath();
+    ctx.moveTo(px, py - h * 0.9);
+    ctx.lineTo(px - h * 0.18, py - h * 0.45);
+    ctx.lineTo(px + h * 0.18, py - h * 0.45);
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
 const EVENT_MAP_REGION_LAYOUT = {
   hollow: {
     fx: -0.45,
@@ -4729,7 +4850,7 @@ const EVENT_MAP_REGION_LAYOUT = {
     title: 'The Hollow',
     subtitle: 'The Hollow Crow awaits',
     regionId: 'eventselect:hollow',
-    drawDecor: (ctx, cx, cy, r) => drawHollowCrow(ctx, { x: cx, y: cy, radius: r, color: MAP_ROSTERS.hollow.bossTypes[2].color }),
+    drawDecor: drawHollowIslandDecor,
   },
   blizzard: {
     fx: 0.45,
@@ -4741,7 +4862,7 @@ const EVENT_MAP_REGION_LAYOUT = {
     title: 'The Blizzard',
     subtitle: 'The Woolly Mammoth awaits',
     regionId: 'eventselect:blizzard',
-    drawDecor: (ctx, cx, cy, r) => drawWoollyMammoth(ctx, { x: cx, y: cy, radius: r, color: MAP_ROSTERS.blizzard.bossTypes[2].color }),
+    drawDecor: drawBlizzardIslandDecor,
   },
 };
 
