@@ -174,6 +174,7 @@ function createDomStub() {
 // loadGameContext() above covers.
 const FULL_LOAD_ORDER = [
   'js/random.js',
+  'js/sprites.js',
   'js/towers.js',
   'js/map.js',
   'js/wildlife.js',
@@ -201,6 +202,21 @@ function createLocalStorageStub(store) {
   };
 }
 
+// A stand-in for the browser's Image constructor — just enough for
+// sprites.js's registerSprite() to run without a real browser. `.src`
+// assignment is a no-op (nothing actually fetches it in Node), so
+// `.complete`/`.naturalWidth` never flip true — every sprite reports as
+// not-ready, same as the real game's very first frame before any image
+// has finished loading. That means tests always exercise each draw
+// function's own procedural fallback path, which is exactly the path
+// that needs to stay correct and tested (the sprite-drawing branch itself
+// is just one `ctx.drawImage` call with no logic of its own to verify).
+function ImageStub() {
+  this.complete = false;
+  this.naturalWidth = 0;
+  this.src = '';
+}
+
 function loadFullGameContext({ localStorageStore = {} } = {}) {
   const { document } = createDomStub();
   const context = {
@@ -218,6 +234,7 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
     window: { innerWidth: 1280, addEventListener: () => {} },
     performance: { now: () => Date.now() },
     localStorage: createLocalStorageStub(localStorageStore),
+    Image: ImageStub,
   };
   vm.createContext(context);
 
@@ -464,7 +481,14 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // Archery stand (Sandbox's own dedicated Town building, relayed from
       // the peer session's per-building-gamemode course correction): lets
       // a test call its draw function directly, same convention as above.
-      drawTownArcheryStand,
+      drawTownArcheryStand, drawTownSignpost,
+      // Sprite-art overhaul, Phase 1 (direct request: "generate new sprite
+      // art with SVG"): lets a test drive the sprite registry directly —
+      // whether a key is registered/ready, and that each Town building's
+      // draw function still renders (via its procedural fallback, since
+      // ImageStub above never reports an image as loaded) without
+      // throwing either way.
+      isSpriteReady, SPRITE_MANIFEST,
       getHoverRegion: () => hoverRegion,
       setHoverRegion: (region) => { hoverRegion = region; },
       getMenuGlowTime: () => menuGlowTime,

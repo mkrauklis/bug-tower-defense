@@ -3707,6 +3707,8 @@ function drawTownPropLabel(ctx, x, y, label) {
 // Shop stall ('start:barksShop', unchanged id): a striped-awning market
 // stall standing in for the old "Barks Shop" button.
 function drawTownShopStall(ctx, x, groundY) {
+  if (drawGroundSprite(ctx, 'town-shop-stall', x, groundY, 190, 134)) return;
+
   const width = 170;
   const counterHeight = 66;
   const counterY = groundY - counterHeight;
@@ -3781,6 +3783,8 @@ function drawTownShopStall(ctx, x, groundY) {
 // Hollow Event, standing in for the old fancy-styled "Events" button. The
 // boat's mast flag reuses that event's own fiery orange accent.
 function drawTownDockAndBoat(ctx, x, groundY, time) {
+  if (drawGroundSprite(ctx, 'town-dock-boat', x, groundY, 220, 150)) return;
+
   const waterW = 260;
   const waterH = 64;
   const waterY = groundY - waterH * 0.4;
@@ -3922,6 +3926,8 @@ function drawTownScarf(ctx, x, y, size) {
 // "rigged to the head" treatment a 3D model would get from a bone
 // hierarchy. See drawSunflower() (towers.js) for the hook itself.
 function drawTownGuide(ctx, x, groundY, time) {
+  if (drawGroundSprite(ctx, 'town-guide', x, groundY, 120, 150)) return;
+
   const size = 46;
   const headY = groundY - size * 1.3;
   drawSunflower(ctx, x, headY, size, '#ffd54f', null, time, 0, (accCtx, hx, hy, hsize) => {
@@ -3938,6 +3944,8 @@ function drawTownGuide(ctx, x, groundY, time) {
 // Mode is gone outright, so this now leads to every biome map's one
 // remaining mode (Medium) rather than a mode picker.
 function drawTownSignpost(ctx, x, groundY) {
+  if (drawGroundSprite(ctx, 'town-signpost', x, groundY, 90, 112)) return;
+
   const postW = 10;
   const postH = 56;
   ctx.fillStyle = '#5a3f24';
@@ -3967,6 +3975,8 @@ function drawTownSignpost(ctx, x, groundY) {
 // that reusing art between them wasn't worth the coupling for a single
 // small Town prop.
 function drawTownArcheryStand(ctx, x, groundY) {
+  if (drawGroundSprite(ctx, 'town-archery-stand', x, groundY, 140, 120)) return;
+
   const standW = 60;
   const standH = 70;
   const standY = groundY - standH;

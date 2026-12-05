@@ -1,0 +1,17 @@
+<svg viewBox="0 0 140 120" xmlns="http://www.w3.org/2000/svg">
+  <!-- Archery stand (Sandbox) -->
+  <line x1="40" y1="120" x2="55" y2="50" stroke="#5a3f24" stroke-width="6" />
+  <line x1="100" y1="120" x2="85" y2="50" stroke="#5a3f24" stroke-width="6" />
+
+  <line x1="52" y1="120" x2="58" y2="81.5" stroke="#7a5a1e" stroke-width="2" />
+  <polygon points="58,81.5 54,87.1 62,87.1" fill="#c23b2e" />
+  <line x1="76" y1="120" x2="82" y2="81.5" stroke="#7a5a1e" stroke-width="2" />
+  <polygon points="82,81.5 78,87.1 86,87.1" fill="#c23b2e" />
+
+  <ellipse cx="70" cy="72.68" rx="25.2" ry="23.18" fill="#d8c389" />
+  <ellipse cx="70" cy="72.68" rx="20.66" ry="19.0" fill="#f4f4f4" />
+  <ellipse cx="70" cy="72.68" rx="16.63" ry="15.3" fill="#2a2a2a" />
+  <ellipse cx="70" cy="72.68" rx="12.6" ry="11.6" fill="#2f7a9c" />
+  <ellipse cx="70" cy="72.68" rx="8.57" ry="7.88" fill="#c23b2e" />
+  <ellipse cx="70" cy="72.68" rx="4.54" ry="4.17" fill="#ffcc33" />
+</svg>

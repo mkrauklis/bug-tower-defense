@@ -1,0 +1,20 @@
+<svg viewBox="0 0 220 150" xmlns="http://www.w3.org/2000/svg">
+  <!-- Frozen dock + boat (The Hollow Event) -->
+  <ellipse cx="110" cy="124.4" rx="110" ry="32" fill="#cfe8ef" />
+  <ellipse cx="110" cy="124.4" rx="92" ry="26" fill="#000" opacity="0.06" />
+  <polyline points="44,118 92.4,143.6 136.4,127.6" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="1.5" />
+  <polyline points="121,108.4 149.6,127.6 127.6,143.6" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="1.5" />
+  <polyline points="88,131.6 55,143.6 105.6,111.6" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="1.5" />
+
+  <rect x="40" y="88.4" width="140" height="14" fill="#6b4a2b" />
+  <line x1="40" y1="88.4" x2="40" y2="102.4" stroke="#4a3420" />
+  <line x1="68" y1="88.4" x2="68" y2="102.4" stroke="#4a3420" />
+  <line x1="96" y1="88.4" x2="96" y2="102.4" stroke="#4a3420" />
+  <line x1="124" y1="88.4" x2="124" y2="102.4" stroke="#4a3420" />
+  <line x1="152" y1="88.4" x2="152" y2="102.4" stroke="#4a3420" />
+
+  <path d="M 60 130.4 Q 110 146.4 160 130.4 Q 110 138.4 60 130.4 Z" fill="#8a5a2b" />
+  <path d="M 60 130.4 Q 110 146.4 160 130.4" fill="none" stroke="#000" stroke-opacity="0.12" stroke-width="4" />
+  <line x1="110" y1="130.4" x2="110" y2="78.4" stroke="#3a2410" stroke-width="4" />
+  <polygon points="110,78.4 134,88.4 110,96.4" fill="#ff6e14" />
+</svg>
