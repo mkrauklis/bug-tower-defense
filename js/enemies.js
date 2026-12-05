@@ -1847,11 +1847,73 @@ function spawnSingleEnemy(entry) {
   activeEnemies.push(createEnemyInstance(entry, 0));
 }
 
+function buildBossSpawnEntry(key, boss) {
+  return {
+    enemyKey: key,
+    name: boss.name,
+    color: boss.color,
+    radius: boss.radius,
+    health: boss.health,
+    speedMultiplier: boss.speedMultiplier,
+    isBoss: true,
+    bounty: boss.bounty,
+    tunnelInterval: boss.tunnelInterval || 0,
+    tunnelDuration: boss.tunnelDuration || 0,
+    armorThreshold: boss.armorThreshold || 0,
+  };
+}
+
+function buildRegularSpawnEntry(key, type) {
+  return {
+    enemyKey: key,
+    name: type.name,
+    color: type.color,
+    radius: type.radius,
+    health: type.health,
+    speedMultiplier: type.speedMultiplier,
+    isBoss: false,
+    bounty: type.bounty,
+    tunnelInterval: type.tunnelInterval || 0,
+    tunnelDuration: type.tunnelDuration || 0,
+    armorThreshold: type.armorThreshold || 0,
+  };
+}
+
+// The Archery Range (Sandbox's own dedicated map) deliberately breaks from
+// "read whatever roster the active terrain resolves to" — direct request,
+// relayed from the peer session: "Sandbox should have every enemy in the
+// game available to spawn/test against... the player should be able to
+// pull up any enemy type, from any biome or event, to test towers
+// against." Every other terrain is untouched by this — it's a one-map
+// special case, checked here rather than giving 'archery' its own
+// MAP_ROSTERS entry with every creature crammed into it (that would also
+// wrongly make every other terrain's own Sandbox-adjacent lookups, if any
+// ever get added, see the whole game's roster instead of just one map's).
+function isEveryEnemyTerrain() {
+  const map = getActiveMap();
+  return Boolean(map && map.terrain === 'archery');
+}
+
 // Tier-1 + tier-2 regular enemies, then every designed boss tier, in that
 // order — used by Sandbox's spawn palette (see
 // renderSandboxSpawnSection() in game.js) to list every enemy type that
 // could ever be spawnable, regardless of whether it's been unlocked yet.
 function getAllSpawnableEnemyKeys() {
+  if (isEveryEnemyTerrain()) {
+    const keys = [];
+    Object.keys(MAP_ROSTERS).forEach((terrain) => {
+      if (terrain === 'archery') return; // an alias for Forest, not a distinct roster of its own
+      const roster = MAP_ROSTERS[terrain];
+      keys.push(...roster.order, ...roster.orderTier2, ...roster.orderTier3);
+      keys.push(...Object.keys(roster.bossTypes).map((tier) => `${terrain}-boss-tier-${tier}`));
+    });
+    // Keys are shared/generic across every terrain that offers them (not
+    // terrain-prefixed like boss keys), so listed once here regardless of
+    // how many terrains include them, rather than once per terrain.
+    keys.push(...ARMORED_BEETLE_TIERS.map((tier) => tier.key));
+    return keys;
+  }
+
   const roster = getActiveRoster();
   const terrain = getActiveMap().terrain;
   const bossKeys = Object.keys(roster.bossTypes).map((tier) => `${terrain}-boss-tier-${tier}`);
@@ -1867,26 +1929,42 @@ function getAllSpawnableEnemyKeys() {
 // rather than throwing, so a bad/renamed key just fails to spawn instead
 // of crashing the panel.
 function getSpawnEntryForEnemyKey(key) {
+  if (isEveryEnemyTerrain()) {
+    // Boss keys carry their OWN terrain's prefix here (not 'archery-...'
+    // — every terrain's boss keys are offered, each still named after the
+    // terrain they actually belong to), so this has to parse it out of
+    // the key itself rather than assuming the active map's terrain.
+    const bossMatch = /^(.+)-boss-tier-(\d+)$/.exec(key);
+    if (bossMatch) {
+      const [, terrain, tierStr] = bossMatch;
+      const roster = MAP_ROSTERS[terrain];
+      const boss = roster && roster.bossTypes[Number(tierStr)];
+      return boss ? buildBossSpawnEntry(key, boss) : null;
+    }
+
+    const armoredTier = getArmoredBeetleTier(key);
+    if (armoredTier) {
+      // No one terrain is "active" to theme against here (this map isn't
+      // any of the terrains that normally reskin these) — offered with
+      // each tier's own base name/color rather than any terrain's reskin.
+      return buildRegularSpawnEntry(key, armoredTier);
+    }
+
+    for (const terrain of Object.keys(MAP_ROSTERS)) {
+      if (terrain === 'archery') continue;
+      const type = MAP_ROSTERS[terrain].enemyTypes[key];
+      if (type) return buildRegularSpawnEntry(key, type);
+    }
+    return null;
+  }
+
   const roster = getActiveRoster();
   const bossPrefix = `${getActiveMap().terrain}-boss-tier-`;
 
   if (key.startsWith(bossPrefix)) {
     const tier = Number(key.slice(bossPrefix.length));
     const boss = roster.bossTypes[tier];
-    if (!boss) return null;
-    return {
-      enemyKey: key,
-      name: boss.name,
-      color: boss.color,
-      radius: boss.radius,
-      health: boss.health,
-      speedMultiplier: boss.speedMultiplier,
-      isBoss: true,
-      bounty: boss.bounty,
-      tunnelInterval: boss.tunnelInterval || 0,
-      tunnelDuration: boss.tunnelDuration || 0,
-      armorThreshold: boss.armorThreshold || 0,
-    };
+    return boss ? buildBossSpawnEntry(key, boss) : null;
   }
 
   // Armored beetles (shared across every map, not part of any one
@@ -1895,36 +1973,11 @@ function getSpawnEntryForEnemyKey(key) {
   const armoredTier = getArmoredBeetleTier(key);
   if (armoredTier) {
     const theme = ARMORED_BEETLE_THEME_BY_TERRAIN[getActiveMap().terrain]?.[key];
-    return {
-      enemyKey: key,
-      name: theme ? theme.name : armoredTier.name,
-      color: theme ? theme.color : armoredTier.color,
-      radius: armoredTier.radius,
-      health: armoredTier.health,
-      speedMultiplier: armoredTier.speedMultiplier,
-      isBoss: false,
-      bounty: armoredTier.bounty,
-      tunnelInterval: 0,
-      tunnelDuration: 0,
-      armorThreshold: armoredTier.armorThreshold,
-    };
+    return buildRegularSpawnEntry(key, theme ? { ...armoredTier, name: theme.name, color: theme.color } : armoredTier);
   }
 
   const type = roster.enemyTypes[key];
-  if (!type) return null;
-  return {
-    enemyKey: key,
-    name: type.name,
-    color: type.color,
-    radius: type.radius,
-    health: type.health,
-    speedMultiplier: type.speedMultiplier,
-    isBoss: false,
-    bounty: type.bounty,
-    tunnelInterval: type.tunnelInterval || 0,
-    tunnelDuration: type.tunnelDuration || 0,
-    armorThreshold: type.armorThreshold || 0,
-  };
+  return type ? buildRegularSpawnEntry(key, type) : null;
 }
 
 // Combat helpers — kept here alongside the enemy data/state they act on.
