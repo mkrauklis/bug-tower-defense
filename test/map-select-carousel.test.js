@@ -59,7 +59,7 @@ test('the carousel index wraps around at both ends once renderMapSelect clamps i
   assert.equal(game.getMapCarouselIndex(), 0); // wraps back to the first
 });
 
-test('clicking the preview card itself (not the arrows) selects that map and advances to mode select', () => {
+test('clicking the preview card itself (not the arrows) selects that map and starts Medium directly (the old intermediate mode-select step was removed once Horde/Sandbox left the mode picker)', () => {
   const game = loadFullGameContext();
   game.setMapCarouselIndex(2); // Savanah, per MAP_TYPE_ORDER
   const ctx = game.getCanvas().getContext('2d');
@@ -69,7 +69,8 @@ test('clicking the preview card itself (not the arrows) selects that map and adv
   game.activateRegion(cardRegion);
 
   assert.equal(game.getSelectedMap().id, 'savanah');
-  assert.equal(game.getGameState(), 'modeSelect');
+  assert.equal(game.getGameState(), 'playing');
+  assert.equal(game.getCurrentMode(), game.GAME_MODES.medium);
 });
 
 test('mapselect:back returns to the main menu without touching the carousel position', () => {

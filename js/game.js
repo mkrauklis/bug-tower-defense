@@ -135,17 +135,26 @@ let currentModeKey = null;
 let currentMode = null;
 
 // Game modes — Easy/Hard (plain stat-multiplier tiers) were removed on
-// direct request, leaving Medium as the one standard-rules mode alongside
-// Sandbox and the new Horde Mode below. "Difficulty" was the old framing
-// for this picker (three tiers of the same game); "game modes" is the
-// current one (several different ways to play), so user-facing text calls
-// it that now — see renderModeSelect()'s "Choose a Mode" title and the
-// MENU_MODE_ORDER comment below.
+// direct request, leaving Medium as the one standard-rules mode. "Difficulty"
+// was the old framing for this picker (three tiers of the same game);
+// "game modes" is the current one (several different ways to play), so
+// user-facing text calls it that now.
+//
+// Sandbox used to be a 2nd option on the normal per-map mode picker (the
+// now-removed modeSelect screen), alongside a since-removed Horde Mode —
+// both scrapped on direct request ("instead for gamemodes they each have
+// their own building... sandbox will just be archery... horde gamemode
+// will be removed"), relayed from the peer session. Sandbox now has its
+// own dedicated Town-hub building (drawTownArcheryStand/'start:archery')
+// that starts it directly on its own bespoke map (MAP_TYPES.archeryRange,
+// map.js) rather than being offered for any biome map; Horde Mode is gone
+// outright, and with it the only reason a mode picker existed at all —
+// medium is now the sole mode any biome map starts directly into (see
+// MENU_STATES's own comment).
 //
 // Multipliers of 1 / flags of false are deliberate no-ops (kept explicit
 // rather than omitted) so every mode lists the same shape and nothing is
-// "missing" by omission. `horde` parallels `sandbox`: a mode-specific flag
-// the rest of the game checks rather than inferring from the mode key.
+// "missing" by omission.
 const GAME_MODES = {
   medium: {
     name: 'Medium',
@@ -154,16 +163,6 @@ const GAME_MODES = {
     speedMultiplier: 1,
     bountyMultiplier: 1,
     sandbox: false,
-    horde: false,
-  },
-  horde: {
-    name: 'Horde Mode',
-    description: 'Enemies never stop coming — no "Next Round" to wait for. 2x as many enemies as the normal count curve.',
-    healthMultiplier: 1,
-    speedMultiplier: 1,
-    bountyMultiplier: 1,
-    sandbox: false,
-    horde: true,
   },
   sandbox: {
     name: 'Sandbox',
@@ -174,13 +173,11 @@ const GAME_MODES = {
     speedMultiplier: 1,
     bountyMultiplier: 1,
     sandbox: true,
-    horde: false,
   },
   // "Adventures" (direct request, relayed from the peer session): a
   // single, fixed special-event stage (The Hollow Event), not a mode a
-  // player picks for any map — deliberately left OUT of MENU_MODE_ORDER
-  // below, so it never shows up on the normal per-map "Choose a Mode"
-  // screen. Only reachable via its own dedicated main-menu button (see
+  // player picks for any map. Only reachable via its own dedicated
+  // main-menu button (see
   // renderMenu()'s own 'start:adventure' entry and
   // activateRegion()'s handler), which sets selectedMap to
   // MAP_TYPES.theHollowEvent and starts this mode directly. Otherwise
@@ -198,13 +195,11 @@ const GAME_MODES = {
     speedMultiplier: 1,
     bountyMultiplier: 1,
     sandbox: false,
-    horde: false,
     adventureRoundCap: 50,
   },
   // Second parallel event stage, same shape as `adventure` above (own
   // fixed map/roster, own round-50 boss climax) — reachable only via the
-  // event-select screen (see 'eventselect:blizzard' in activateRegion()),
-  // also deliberately left out of MENU_MODE_ORDER.
+  // event-select screen (see 'eventselect:blizzard' in activateRegion()).
   blizzard: {
     name: 'The Blizzard Event',
     description: 'A single continuous run to round 50 — the Woolly Mammoth awaits.',
@@ -212,7 +207,6 @@ const GAME_MODES = {
     speedMultiplier: 1,
     bountyMultiplier: 1,
     sandbox: false,
-    horde: false,
     adventureRoundCap: 50,
   },
 };
@@ -763,9 +757,9 @@ function getFertilizerCooldownRoundsRemaining() {
 // `round + FERTILIZER_DURATION_ROUNDS` rather than a plain countdown
 // ticked on every round-advance call site: comparing directly against the
 // live `round` global works identically in every mode (Medium's
-// startNextRound(), Horde's own manual `round += 1`, even Sandbox where
-// round never advances at all — there the buff is simply permanent, the
-// same "no real consequences" spirit Sandbox already has elsewhere) with
+// startNextRound(), even Sandbox where round never advances at all —
+// there the buff is simply permanent, the same "no real consequences"
+// spirit Sandbox already has elsewhere) with
 // no extra bookkeeping needed anywhere else. Starting the cooldown here
 // (rather than in activateRegion's 'ability:fertilizer' handler, which
 // only enters targeting mode) keeps it tied to an actual application
@@ -833,9 +827,6 @@ function startGame(modeKey) {
   if (currentMode.sandbox) {
     currentWave = [];
     spawnWave([]); // clears activeEnemies without duplicating that logic here
-  } else if (currentMode.horde) {
-    spawnWave([]); // same "clear activeEnemies" starting point as every other mode
-    startHordeBatch();
   } else {
     currentWave = applyModeToWaveComposition(generateWave(round));
     spawnWave(currentWave);
@@ -2036,9 +2027,9 @@ let lanternfishTimer = 0;
 // every single frame while `round` SITS at a multiple of 5 (it only
 // advances once per round-clear, but update() runs every frame), rather
 // than hooking into every individual place `round` can be incremented
-// (startNextRound(), Horde's own manual increment in update() below) —
-// one check here catches all of them for free and can't be missed if a
-// future round-advance path is ever added.
+// (startNextRound() being the only one currently) — one check here
+// catches all of them for free and can't be missed if a future
+// round-advance path is ever added.
 let lanternfishTriggeredRound = 0;
 
 function maybeTriggerLanternfishEvent() {
@@ -2145,8 +2136,8 @@ function update(deltaSeconds) {
   // Checked every frame (cheap — a terrain check plus a modulo; see
   // lanternfishTriggeredRound's own comment for why a guard here, rather
   // than hooking every individual round-advance call site, is enough to
-  // catch Horde Mode's manual round increment below just as well as the
-  // ordinary startNextRound() path).
+  // catch every round-advance path just as well as the ordinary
+  // startNextRound() path).
   maybeTriggerLanternfishEvent();
   updateLanternfishEvent(deltaSeconds);
   towers.forEach((tower) => updateTowerAttack(tower, tower.x, tower.y, deltaSeconds));
@@ -2154,17 +2145,6 @@ function update(deltaSeconds) {
   updateConsumedTowerEffects(deltaSeconds);
   updateFloatingTexts(deltaSeconds);
   updateBarksAwardBanner(deltaSeconds);
-
-  // Horde Mode has no wave boundary to auto-continue across — it paces
-  // itself independently of autoContinue/activeEnemies, via its own timer.
-  if (currentMode.horde) {
-    hordeSpawnTimer -= deltaSeconds;
-    if (hordeSpawnTimer <= 0) {
-      round += 1;
-      startHordeBatch();
-    }
-    return;
-  }
 
   // The Hollow Event ("Adventures") only: round 50 is this stage's own
   // fixed final-boss round, not an endless climb — once its wave (The
@@ -2184,9 +2164,7 @@ function update(deltaSeconds) {
 
   // Barks milestone (new feature, relayed from the peer session): the
   // additive, non-run-ending "beating a level" trigger described above
-  // BARKS_MILESTONE_ROUND's own declaration. Horde Mode is naturally
-  // excluded too — it already `return`ed above, since it has no discrete
-  // "wave cleared" moment to hook (enemies never stop coming).
+  // BARKS_MILESTONE_ROUND's own declaration.
   if (!currentMode.sandbox && !currentMode.adventureRoundCap && round >= BARKS_MILESTONE_ROUND && activeEnemies.length === 0) {
     awardLevelCompleteBarks();
   }
@@ -2270,7 +2248,6 @@ function render() {
     canvas.style.cursor = 'default';
     if (gameState === 'menu') renderMenu(ctx);
     else if (gameState === 'mapSelect') renderMapSelect(ctx);
-    else if (gameState === 'modeSelect') renderModeSelect(ctx);
     else if (gameState === 'stageComplete') renderStageComplete(ctx);
     else if (gameState === 'eventSelect') renderEventSelect(ctx);
     else if (gameState === 'hollowSplash') renderHollowSplash(ctx);
@@ -3078,36 +3055,18 @@ function renderWaveSection(ctx, x, width, startY) {
   ctx.font = '12px sans-serif';
   y = uiDrawTextLines(ctx, [`Round: ${round}`], x, y, 14, '#ccc', '12px sans-serif') + 10;
 
-  // Horde Mode has no discrete round to wait at — no Next Round button (it
-  // can never be "pressed," enemies just keep coming) and no Auto-Continue
-  // toggle (that preference is effectively always-on here, so there's
-  // nothing for it to toggle).
-  const isHorde = Boolean(currentMode && currentMode.horde);
-
-  if (isHorde) {
-    uiDrawButton(ctx, {
-      x,
-      y,
-      w: width,
-      h: 30,
-      label: 'Enemies spawning continuously…',
-      state: 'disabled',
-    });
-    y += 38;
-  } else {
-    const waveInProgress = activeEnemies.length > 0;
-    uiDrawButton(ctx, {
-      x,
-      y,
-      w: width,
-      h: 30,
-      label: waveInProgress ? 'Wave in progress…' : 'Next Round',
-      state: waveInProgress ? 'disabled' : 'accent',
-      hovered: Boolean(hoverRegion) && hoverRegion.id === 'next-round' && !waveInProgress,
-    });
-    uiRegisterRegion('next-round', x, y, width, 30, { waveInProgress });
-    y += 38;
-  }
+  const waveInProgress = activeEnemies.length > 0;
+  uiDrawButton(ctx, {
+    x,
+    y,
+    w: width,
+    h: 30,
+    label: waveInProgress ? 'Wave in progress…' : 'Next Round',
+    state: waveInProgress ? 'disabled' : 'accent',
+    hovered: Boolean(hoverRegion) && hoverRegion.id === 'next-round' && !waveInProgress,
+  });
+  uiRegisterRegion('next-round', x, y, width, 30, { waveInProgress });
+  y += 38;
 
   // A 4-stop discrete speed control (1x/2x/3x/4x) — replaces the old
   // 1x/2x-only toggle button. Click/tap-to-select one of 4 fixed segments
@@ -3133,19 +3092,17 @@ function renderWaveSection(ctx, x, width, startY) {
   });
   y += 38;
 
-  if (!isHorde) {
-    uiDrawButton(ctx, {
-      x,
-      y,
-      w: width,
-      h: 26,
-      label: autoContinue ? 'Auto-Continue: On' : 'Auto-Continue: Off',
-      state: autoContinue ? 'accent' : 'default',
-      hovered: Boolean(hoverRegion) && hoverRegion.id === 'auto-continue-toggle',
-    });
-    uiRegisterRegion('auto-continue-toggle', x, y, width, 26, {});
-    y += 34;
-  }
+  uiDrawButton(ctx, {
+    x,
+    y,
+    w: width,
+    h: 26,
+    label: autoContinue ? 'Auto-Continue: On' : 'Auto-Continue: Off',
+    state: autoContinue ? 'accent' : 'default',
+    hovered: Boolean(hoverRegion) && hoverRegion.id === 'auto-continue-toggle',
+  });
+  uiRegisterRegion('auto-continue-toggle', x, y, width, 26, {});
+  y += 34;
 
   ctx.fillStyle = '#777';
   ctx.font = '11px sans-serif';
@@ -3299,30 +3256,33 @@ function renderSandboxSpawnSection(ctx, x, width, startY) {
 }
 
 // The canvas-drawn menu screens — shown instead of the whole game+panel
-// while gameState is 'menu' | 'mapSelect' | 'modeSelect' (see MENU_STATES
-// below). Each draws across the entire canvas (there's no world/panel
-// split to respect here, nothing's running yet) and reuses the same
-// uiRegions/uiHitTest hit-testing the in-game panel already relies on, so
-// the click/hover routing in the event listeners below just works for them
-// too without a separate input system.
+// while gameState is 'menu' | 'mapSelect' (see MENU_STATES below). Each
+// draws across the entire canvas (there's no world/panel split to respect
+// here, nothing's running yet) and reuses the same uiRegions/uiHitTest
+// hit-testing the in-game panel already relies on, so the click/hover
+// routing in the event listeners below just works for them too without a
+// separate input system.
 //
-// Flow: 'menu' (Play) → 'mapSelect' (pick a map) → 'modeSelect' (pick a
-// game mode — Medium/Horde Mode/Sandbox — for that map) → startGame().
-// Both the map and the mode are picked as their own explicit step rather
-// than folded into one screen — each stays a simple tile grid/list instead
-// of needing a two-axis picker. 'gameOver' (see renderGameOver below) is
-// also a full-screen UI state with no world/panel split, so it shares this
-// set too despite the name — every input handler below just cares "is the
+// Flow: 'menu' (Play) → 'mapSelect' (pick a map) → startGame('medium').
+// There used to be an intermediate 'modeSelect' step here (pick a game
+// mode — Medium/Horde Mode/Sandbox — for the map just picked), removed on
+// direct request (relayed from the peer session) alongside Horde Mode's
+// removal and Sandbox's move to its own dedicated Town-hub building
+// (drawTownArcheryStand/'start:archery') — with Medium left as the only
+// mode a map can be played in, a picker offering exactly one option was
+// pure friction, so mapSelect now starts the run directly instead of
+// routing through it. 'gameOver' (see renderGameOver below) is also a
+// full-screen UI state with no world/panel split, so it shares this set
+// too despite the name — every input handler below just cares "is the
 // whole canvas UI right now," not specifically "is this a menu."
 // 'hollowSplash' (see renderHollowSplash below) joins this set too — the
 // Hollow Event's own title/cover screen, shown between clicking
 // "Adventures" on the main menu and the run itself actually starting.
-const MENU_STATES = new Set(['menu', 'mapSelect', 'modeSelect', 'gameOver', 'stageComplete', 'eventSelect', 'hollowSplash', 'blizzardSplash', 'barksShop', 'worldMap']);
-const MENU_MODE_ORDER = ['medium', 'horde', 'sandbox'];
+const MENU_STATES = new Set(['menu', 'mapSelect', 'gameOver', 'stageComplete', 'eventSelect', 'hollowSplash', 'blizzardSplash', 'barksShop', 'worldMap']);
 
 // `skipBackground` lets renderMenu() paint its own forest-trail backdrop
 // (see renderMenuBackdrop below) instead of the flat fill every other
-// screen that calls this (mapSelect/modeSelect) still gets.
+// screen that calls this (mapSelect) still gets.
 function drawMenuTitle(ctx, title, subtitle, skipBackground) {
   if (!skipBackground) {
     ctx.fillStyle = '#10131a';
@@ -3554,6 +3514,9 @@ function renderMenuBackdrop(ctx) {
 // handlers, getTooltipLines()'s tooltip text, and every existing test that
 // calls activateRegion({id: 'start:...'}) directly all needed zero changes
 // for this rework. The one new id is 'start:worldMap', for the Guide.
+// 'start:archery' (the Archery stand, drawTownArcheryStand above) was
+// added later still, when Sandbox moved out of the mode picker and into
+// its own dedicated building — see GAME_MODES's own comment for that.
 //
 // Used to also offer a Map Editor option here — removed per an earlier
 // direct request, along with its whole UI/input flow and the JSON
@@ -3951,10 +3914,10 @@ function drawTownGuide(ctx, x, groundY, time) {
 // Signpost ('start:play', unchanged id): judgment call (flagged back to the
 // peer) — a small, deliberately secondary chalkboard sign rather than a
 // prominent new building, routing straight to the existing map-select
-// carousel exactly like the old "Play" button did. This keeps every mode,
-// Sandbox/Horde included, reachable in one click without requiring the new
-// World Map overlay — those two modes were not called out anywhere in the
-// Town/World Map request, so nothing about reaching them changes here.
+// carousel exactly like the old "Play" button did. Sandbox has since moved
+// to its own dedicated building (drawTownArcheryStand below) and Horde
+// Mode is gone outright, so this now leads to every biome map's one
+// remaining mode (Medium) rather than a mode picker.
 function drawTownSignpost(ctx, x, groundY) {
   const postW = 10;
   const postH = 56;
@@ -3975,8 +3938,71 @@ function drawTownSignpost(ctx, x, groundY) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('All Maps', x, boardY + boardH / 2);
-  ctx.font = '9px sans-serif';
-  ctx.fillText('& Modes', x, boardY + boardH / 2 + 13);
+}
+
+// Archery stand ('start:archery'): Sandbox's own dedicated building (see
+// renderMenu's own comment above for the request this came from) — a
+// simple wooden stand holding a straw target and a quiver of arrows,
+// distinct enough from both the signpost (a sign, not a structure) and
+// the Archery Range map's own in-game target (drawArcheryTarget, map.js)
+// that reusing art between them wasn't worth the coupling for a single
+// small Town prop.
+function drawTownArcheryStand(ctx, x, groundY) {
+  const standW = 60;
+  const standH = 70;
+  const standY = groundY - standH;
+
+  // Two angled support legs, same technique as drawTownShopStall's own
+  // stall frame.
+  ctx.strokeStyle = '#5a3f24';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(x - standW / 2, groundY);
+  ctx.lineTo(x - standW / 4, standY);
+  ctx.moveTo(x + standW / 2, groundY);
+  ctx.lineTo(x + standW / 4, standY);
+  ctx.stroke();
+
+  // Straw target face, the same 5-ring World-Archery coloring
+  // drawArcheryTarget (map.js) uses, just smaller and flattened into a
+  // single disc rather than a full 3D stand — this is a Town decoration,
+  // not the in-game goal.
+  const targetR = standW * 0.42;
+  const targetCx = x;
+  const targetCy = standY + targetR * 0.9;
+  ctx.fillStyle = '#d8c389';
+  ctx.beginPath();
+  ctx.ellipse(targetCx, targetCy, targetR, targetR * 0.92, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const ringColors = ['#f4f4f4', '#2a2a2a', '#2f7a9c', '#c23b2e', '#ffcc33'];
+  ringColors.forEach((color, i) => {
+    const ringR = targetR * (0.82 - i * 0.16);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(targetCx, targetCy, ringR, ringR * 0.92, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  applyBlobShading(ctx, targetCx, targetCy, targetR);
+
+  // A couple of arrows leaning against the stand's base, same thin-shaft
+  // + triangular-fletching motif drawArcheryTarget uses on its own spent
+  // arrows.
+  [-0.3, 0.1].forEach((offset) => {
+    const ax = x + offset * standW;
+    ctx.strokeStyle = '#7a5a1e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ax, groundY);
+    ctx.lineTo(ax + 6, groundY - standH * 0.55);
+    ctx.stroke();
+    ctx.fillStyle = '#c23b2e';
+    ctx.beginPath();
+    ctx.moveTo(ax + 6, groundY - standH * 0.55);
+    ctx.lineTo(ax + 2, groundY - standH * 0.47);
+    ctx.lineTo(ax + 10, groundY - standH * 0.47);
+    ctx.closePath();
+    ctx.fill();
+  });
 }
 
 function renderMenu(ctx) {
@@ -3989,6 +4015,7 @@ function renderMenu(ctx) {
   const boatX = logicalWidth * 0.76;
   const guideX = logicalWidth * 0.5;
   const signpostX = logicalWidth * 0.5 + 130;
+  const archeryX = logicalWidth * 0.5 - 130;
 
   const hovered = (id) => Boolean(hoverRegion) && hoverRegion.id === id;
 
@@ -4010,10 +4037,20 @@ function renderMenu(ctx) {
   drawTownPropLabel(ctx, guideX, groundY + 6, 'Guide');
   uiRegisterRegion('start:worldMap', guideX - 60, groundY - 150, 120, 150, {});
 
-  // Signpost (secondary — direct access to every map/mode, Sandbox/Horde included)
+  // Signpost (secondary — direct access to every biome map)
   if (hovered('start:play')) drawTownHoverGlow(ctx, signpostX - 45, groundY - 112, 90, 112, '#8bc34a');
   drawTownSignpost(ctx, signpostX, groundY);
   uiRegisterRegion('start:play', signpostX - 45, groundY - 112, 90, 112, {});
+
+  // Archery stand: Sandbox's own dedicated building (direct request,
+  // relayed from the peer session — "sandbox will just be archery and the
+  // map will look like a archery map"), starting Sandbox directly on its
+  // own bespoke map (MAP_TYPES.archeryRange, map.js) rather than offering
+  // it as a mode choice on any biome map.
+  if (hovered('start:archery')) drawTownHoverGlow(ctx, archeryX - 70, groundY - 120, 140, 120, '#c9a227');
+  drawTownArcheryStand(ctx, archeryX, groundY);
+  drawTownPropLabel(ctx, archeryX, groundY + 6, 'Archery');
+  uiRegisterRegion('start:archery', archeryX - 70, groundY - 120, 140, 120, {});
 
   drawMenuTooltip(ctx);
 }
@@ -4021,12 +4058,12 @@ function renderMenu(ctx) {
 // ---------------------------------------------------------------------------
 // World Map overlay (gameState === 'worldMap', opened via the Town's Guide
 // NPC): a single overworld view with one pin per real terrain map
-// (MAP_TYPE_ORDER — Sandbox/Horde are MODES chosen at modeSelect for any of
-// these maps, not separate maps, so they need no pin of their own; see
-// drawTownSignpost above for the direct secondary route to them). Each pin
+// (MAP_TYPE_ORDER — the Archery Range is reached only through its own
+// dedicated Town building, drawTownArcheryStand above, same "own-building
+// -only" exclusion MAP_TYPE_ORDER already gave the two Events). Each pin
 // mirrors the existing mapSelect carousel's own click-through exactly
-// ('worldmap:play:<id>' -> selectedMap = map; gameState = 'modeSelect'),
-// so starting a run from here is identical to starting it from the old
+// ('worldmap:play:<id>' -> selectedMap = map; startGame('medium')), so
+// starting a run from here is identical to starting it from the old
 // carousel — this is purely a new front-end entry point.
 //
 // Rework (direct follow-up request, relayed from the peer session): the
@@ -4092,7 +4129,7 @@ function renderWorldMap(ctx) {
   uiBeginFrame();
   ctx.fillStyle = '#10131a';
   ctx.fillRect(0, 0, logicalWidth, logicalHeight);
-  drawMenuTitle(ctx, 'World Map', 'Pick a biome, then a mode');
+  drawMenuTitle(ctx, 'World Map', 'Pick a biome to start a run');
 
   const areaX = 44;
   const areaY = 108;
@@ -5428,75 +5465,6 @@ function renderMapSelect(ctx) {
   drawMenuTooltip(ctx);
 }
 
-// Mode select: the original mode-list screen, now shown for whichever map
-// was just picked (named in the subtitle) instead of being the first thing
-// the player sees.
-function renderModeSelect(ctx) {
-  uiBeginFrame();
-  drawMenuTitle(ctx, 'Choose a Mode', selectedMap ? `Playing: ${selectedMap.name}` : 'Choose a mode to begin');
-
-  const buttonWidth = Math.min(420, logicalWidth - 40);
-  const minButtonHeight = 72;
-  const gap = 16;
-  const x = logicalWidth / 2 - buttonWidth / 2;
-  let y = 140;
-
-  MENU_MODE_ORDER.forEach((key) => {
-    const mode = GAME_MODES[key];
-    const regionId = `mode:${key}`;
-    const hovered = hoverRegion && hoverRegion.id === regionId;
-
-    // Each card's own height grows to fit its description instead of a
-    // fixed 72px for every card — a fixed height clipped Sandbox's longer
-    // description past the card's bottom edge (a real bug report: visibly
-    // cut off text, unlike Medium/Horde Mode's shorter ones that happened
-    // to fit). Measuring before drawing means this scales automatically
-    // for any future mode with an even longer description too.
-    ctx.font = '12px sans-serif';
-    const lines = uiWrapText(ctx, mode.description, buttonWidth - 36);
-    const buttonHeight = Math.max(minButtonHeight, 36 + lines.length * 15 + 12);
-
-    uiRoundRect(ctx, x, y, buttonWidth, buttonHeight, 8);
-    ctx.fillStyle = hovered ? '#262b35' : '#1a1e26';
-    ctx.fill();
-    uiButtonBevel(ctx, x, y, buttonWidth, buttonHeight, 8);
-    if (hovered) {
-      ctx.shadowColor = 'rgba(139, 195, 74, 0.5)';
-      ctx.shadowBlur = 12;
-    }
-    ctx.strokeStyle = hovered ? '#8bc34a' : '#3a4050';
-    ctx.lineWidth = hovered ? 2 : 1;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    ctx.fillStyle = '#f0f0f0';
-    ctx.font = 'bold 17px sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText(mode.name, x + 18, y + 12);
-
-    ctx.font = '12px sans-serif';
-    uiDrawTextLines(ctx, lines, x + 18, y + 36, 15, '#aaa', '12px sans-serif');
-
-    uiRegisterRegion(regionId, x, y, buttonWidth, buttonHeight, { modeKey: key });
-    y += buttonHeight + gap;
-  });
-
-  const backWidth = 120;
-  const backY = y + 6;
-  uiDrawButton(ctx, {
-    x: logicalWidth / 2 - backWidth / 2,
-    y: backY,
-    w: backWidth,
-    h: 32,
-    label: '← Maps',
-    hovered: Boolean(hoverRegion) && hoverRegion.id === 'mode:back',
-  });
-  uiRegisterRegion('mode:back', logicalWidth / 2 - backWidth / 2, backY, backWidth, 32, {});
-
-  drawMenuTooltip(ctx);
-}
-
 // Game Over — gameState === 'gameOver', reached when playerHealth hits 0
 // (see triggerGameOver() in update()). Stops the simulation simply by
 // being a gameState other than 'playing' (loop()'s accumulator only ticks
@@ -5982,12 +5950,6 @@ function getTooltipLines(region) {
     return [region.data.name, 'Click to spawn one.'];
   }
 
-  if (region.id.startsWith('mode:')) {
-    if (region.id === 'mode:back') return ['Back to map selection.'];
-    const mode = GAME_MODES[region.data.modeKey];
-    return [mode.name, ...uiWrapText(ctx, mode.description, 260)];
-  }
-
   if (region.id.startsWith('mapselect:')) {
     if (region.id === 'mapselect:back') return ['Back to the main menu.'];
     if (region.id === 'mapselect:prev') return ['Previous map.'];
@@ -5996,7 +5958,8 @@ function getTooltipLines(region) {
     return [map.name, map.builtin ? 'Built-in map' : 'Custom map'];
   }
 
-  if (region.id === 'start:play') return ['Pick a map, then a mode.', 'Every mode, including Sandbox and Horde.'];
+  if (region.id === 'start:play') return ['Pick a map, then start playing.'];
+  if (region.id === 'start:archery') return ['Play Sandbox on the Archery Range.', 'Unlimited money, no health loss.'];
   if (region.id === 'start:adventure') return ['Browse the special event stages.'];
   if (region.id === 'eventselect:hollow') return ['A single run to round 50 — The Hollow Crow awaits.'];
   if (region.id === 'eventselect:blizzard') return ['A single run to round 50 — the Woolly Mammoth awaits.'];
@@ -6163,17 +6126,14 @@ function activateRegion(region) {
     return;
   }
 
-  if (region.id === 'mode:back') {
+  if (region.id === 'start:play') {
     gameState = 'mapSelect';
-    return;
-  }
-  if (region.id.startsWith('mode:')) {
-    startGame(region.data.modeKey);
     return;
   }
 
-  if (region.id === 'start:play') {
-    gameState = 'mapSelect';
+  if (region.id === 'start:archery') {
+    selectedMap = MAP_TYPES.archeryRange;
+    startGame('sandbox');
     return;
   }
 
@@ -6273,7 +6233,7 @@ function activateRegion(region) {
 
   if (region.id.startsWith('worldmap:play:')) {
     selectedMap = region.data.map;
-    gameState = 'modeSelect';
+    startGame('medium');
     return;
   }
 
@@ -6296,7 +6256,7 @@ function activateRegion(region) {
   }
   if (region.id.startsWith('mapselect:')) {
     selectedMap = region.data.map;
-    gameState = 'modeSelect';
+    startGame('medium');
     return;
   }
 
@@ -6544,33 +6504,6 @@ function startNextRound() {
   round += 1;
   currentWave = applyModeToWaveComposition(generateWave(round));
   spawnWave(currentWave);
-}
-
-// Horde Mode: no "wave" to clear and no Next Round button (see
-// renderWaveSection) — enemies are meant to never stop coming. Counts down
-// in update() below; when it hits zero, the batch just started has
-// finished *spawning* (not necessarily dying), so the next one begins
-// immediately — see spawnWaveAdditive()'s own doc comment in enemies.js for
-// how the handoff stays seamless instead of bursty.
-let hordeSpawnTimer = 0;
-
-// Reuses generateWave()'s existing round-indexed count/health curve as the
-// baseline and doubles the regular (non-boss) enemy count on top of it —
-// "2x more enemies" read as the normal wave-size curve, not a doubled
-// boss (a boss round still spawns exactly one boss; doubling a unique boss
-// didn't seem like the intent). `round` is reused as Horde's own ongoing
-// counter — same variable, same "Round: N" display in the Wave panel the
-// other modes already use — incremented once per batch below, even though
-// there's no discrete "round boundary" to wait at in Horde Mode.
-const HORDE_COUNT_MULTIPLIER = 2;
-
-function startHordeBatch() {
-  const scaled = applyModeToWaveComposition(generateWave(round)).map((entry) => ({
-    ...entry,
-    count: entry.isBoss ? entry.count : entry.count * HORDE_COUNT_MULTIPLIER,
-  }));
-  currentWave = scaled; // the Wave panel's composition readout stays accurate
-  hordeSpawnTimer = spawnWaveAdditive(scaled);
 }
 
 // Fixed-timestep accumulator: the simulation always advances in constant

@@ -17,10 +17,12 @@ const { loadFullGameContext } = require('./support/loadGame');
 //     the round-cap win check in update(), triggerStageComplete()/
 //     renderStageComplete(), and renderAdventureCountdown()'s "X rounds
 //     until boss" HUD readout.
-// Both theHollowEvent and 'adventure' are deliberately left OUT of
-// MAP_TYPE_ORDER/MENU_MODE_ORDER — this stage is only ever reachable via
-// its own dedicated menu button, never the normal "Choose a Map"/"Choose a
-// Mode" carousels.
+// theHollowEvent is deliberately left OUT of MAP_TYPE_ORDER — this stage
+// is only ever reachable via its own dedicated menu button, never the
+// normal "Choose a Map" carousel (the old "Choose a Mode" carousel this
+// comment used to also mention, MENU_MODE_ORDER, was removed entirely
+// once Horde Mode was dropped and Sandbox moved to its own building,
+// leaving Medium as the only mode a map can be played in).
 //
 // Open-field rollout follow-up (relayed from the peer session): this map
 // has since converted from its original fixed-path waypoints to the same
@@ -67,7 +69,7 @@ test('renderMap never throws for The Hollow Event\'s own terrain/decor', () => {
 
 // --- GAME_MODES.adventure --------------------------------------------------
 
-test('GAME_MODES.adventure is a real mode (standard multipliers) with its own round cap, excluded from the normal mode-select list', () => {
+test('GAME_MODES.adventure is a real mode (standard multipliers) with its own round cap, only reachable through its own dedicated entry point', () => {
   const game = loadFullGameContext();
   const mode = game.GAME_MODES.adventure;
   assert.equal(mode.adventureRoundCap, 50);
@@ -75,14 +77,11 @@ test('GAME_MODES.adventure is a real mode (standard multipliers) with its own ro
   assert.equal(mode.speedMultiplier, 1);
   assert.equal(mode.bountyMultiplier, 1);
   assert.equal(mode.sandbox, false);
-  assert.equal(mode.horde, false);
-  assert.equal(game.MENU_MODE_ORDER.includes('adventure'), false);
 });
 
 test('every other mode has adventureRoundCap left undefined — the round-cap win check never fires for them', () => {
   const game = loadFullGameContext();
   assert.equal(game.GAME_MODES.medium.adventureRoundCap, undefined);
-  assert.equal(game.GAME_MODES.horde.adventureRoundCap, undefined);
   assert.equal(game.GAME_MODES.sandbox.adventureRoundCap, undefined);
 });
 

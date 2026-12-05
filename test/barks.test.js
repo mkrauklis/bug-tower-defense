@@ -137,17 +137,10 @@ test('starting a new run resets the per-run Barks-award guard, so a second run c
   assert.equal(game.getBarks(), 20);
 });
 
-test('Horde and Sandbox never award Barks, even at round 50 with an empty board', () => {
+test('Sandbox never awards Barks, even at round 50 with an empty board', () => {
   const game = loadFullGameContext();
   game.setSelectedMap(game.MAP_TYPES.deepForest);
   game.setBarks(0);
-
-  game.startGame('horde');
-  for (let i = 0; i < 5; i += 1) {
-    game.getActiveEnemies().length = 0;
-    game.update(1 / 60);
-  }
-  assert.equal(game.getBarks(), 0);
 
   game.startGame('sandbox');
   game.getActiveEnemies().length = 0;
@@ -491,7 +484,7 @@ test('an active Fertilizer buff speeds up the real attack cadence by exactly 25%
   assert.ok(tower.attackCooldown < baseInterval, 'a shorter cooldown is a FASTER attack cadence');
 });
 
-test('the buff expires after its own 10-round window, using the live round counter directly (works the same in Medium/Horde/Sandbox)', () => {
+test('the buff expires after its own 10-round window, using the live round counter directly (works the same in every mode)', () => {
   const game = loadFullGameContext();
   game.startGame('medium');
   const tower = game.createTower('sunflower');

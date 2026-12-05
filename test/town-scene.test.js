@@ -12,6 +12,12 @@ const { loadFullGameContext } = require('./support/loadGame');
 // changes. This file replaces the old menu-events-button.test.js, whose
 // whole premise (a text BUTTON with its own fancy font/hover color) no
 // longer applies now that "Events" is a boat prop, not a button.
+//
+// Archery stand follow-up (per-building-gamemode course correction,
+// relayed from the peer session): a 5th prop, 'start:archery', added once
+// Sandbox moved out of the per-map mode picker into its own dedicated
+// building (see GAME_MODES's own comment in game.js) — starts Sandbox
+// directly on MAP_TYPES.archeryRange, bypassing mapSelect entirely.
 
 function makeNoopCtx() {
   return new Proxy(
@@ -61,7 +67,7 @@ test('the sunset sky is a real multi-band stack, not a single flat fill, and sti
   assert.doesNotThrow(() => game.renderMenu(makeNoopCtx()));
 });
 
-test('the Town scene registers all 4 props at their real drawn positions, hit-testable via uiHitTest', () => {
+test('the Town scene registers all 5 props at their real drawn positions, hit-testable via uiHitTest', () => {
   const game = loadFullGameContext();
   const ctx = makeNoopCtx();
   game.renderMenu(ctx);
@@ -74,6 +80,7 @@ test('the Town scene registers all 4 props at their real drawn positions, hit-te
   assert.equal(game.uiHitTest(width * 0.76, groundY - 60).id, 'start:adventure');
   assert.equal(game.uiHitTest(width * 0.5, groundY - 60).id, 'start:worldMap');
   assert.equal(game.uiHitTest(width * 0.5 + 130, groundY - 60).id, 'start:play');
+  assert.equal(game.uiHitTest(width * 0.5 - 130, groundY - 60).id, 'start:archery');
 });
 
 test('the old region ids still do exactly what they did before (Play -> mapSelect, Events -> eventSelect, Barks Shop -> barksShop)', () => {
@@ -105,7 +112,7 @@ test('clicking the Guide NPC opens the World Map, and its Back button returns to
   assert.equal(game.getGameState(), 'menu');
 });
 
-test('the World Map renders one pin per real terrain map, and its Play buttons start a normal mode-select flow', () => {
+test('the World Map renders one pin per real terrain map, and its Play buttons start Medium directly', () => {
   const game = loadFullGameContext();
   const ctx = makeNoopCtx();
   game.activateRegion({ id: 'start:worldMap' });
@@ -118,7 +125,8 @@ test('the World Map renders one pin per real terrain map, and its Play buttons s
 
   const forest = game.MAP_TYPES.deepForest;
   game.activateRegion({ id: `worldmap:play:${forest.id}`, data: { map: forest } });
-  assert.equal(game.getGameState(), 'modeSelect');
+  assert.equal(game.getGameState(), 'playing');
+  assert.equal(game.getCurrentMode(), game.GAME_MODES.medium);
   assert.equal(game.getSelectedMap(), forest);
 });
 
@@ -200,6 +208,13 @@ test('drawTownScarf renders without throwing, at a few sizes', () => {
   const ctx = makeNoopCtx();
   assert.doesNotThrow(() => game.drawTownScarf(ctx, 100, 100, 46));
   assert.doesNotThrow(() => game.drawTownScarf(ctx, 0, 0, 10));
+});
+
+test('drawTownArcheryStand (Sandbox\'s own dedicated building) renders without throwing, at a few positions', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  assert.doesNotThrow(() => game.drawTownArcheryStand(ctx, 400, 300));
+  assert.doesNotThrow(() => game.drawTownArcheryStand(ctx, 0, 0));
 });
 
 // --- 2nd winter follow-up (direct request, relayed from the peer
@@ -344,14 +359,32 @@ test("the Guide's hat and scarf are rigged to the head: drawSunflower's own acce
   assert.doesNotThrow(() => game.drawSunflower(ctx, 50, 60, 46, '#ffd54f', null, 0, 0));
 });
 
-test('the signpost keeps Sandbox and Horde reachable in one click, same as the old Play button', () => {
+// Course correction (relayed from the peer session): Horde Mode was
+// removed outright and Sandbox moved out of the per-map mode picker into
+// its own dedicated Town building (the Archery stand below) — so the
+// signpost no longer leads to a mode choice at all, just straight into
+// Medium on whichever map is picked next.
+test('the signpost leads to mapSelect, which now starts Medium directly (no mode picker left to reach)', () => {
   const game = loadFullGameContext();
 
-  // The signpost is still 'start:play' (unchanged) -> mapSelect -> any map's
-  // modeSelect, where Sandbox/Horde have always lived; this just confirms
-  // that flow (and those two modes) weren't disturbed by the town rework.
   game.activateRegion({ id: 'start:play' });
   assert.equal(game.getGameState(), 'mapSelect');
-  assert.ok(game.MENU_MODE_ORDER.includes('sandbox'));
-  assert.ok(game.MENU_MODE_ORDER.includes('horde'));
+
+  const marsh = game.MAP_TYPES.marshland;
+  game.activateRegion({ id: `mapselect:${marsh.id}`, data: { map: marsh } });
+  assert.equal(game.getGameState(), 'playing');
+  assert.equal(game.getCurrentMode(), game.GAME_MODES.medium);
+  assert.equal(game.getSelectedMap(), marsh);
+});
+
+// Archery stand ('start:archery', new region id): Sandbox's own dedicated
+// building, starting Sandbox directly on its own bespoke map rather than
+// through any map/mode picker.
+test('the Archery stand starts Sandbox directly on its own dedicated map, bypassing mapSelect entirely', () => {
+  const game = loadFullGameContext();
+
+  game.activateRegion({ id: 'start:archery' });
+  assert.equal(game.getGameState(), 'playing');
+  assert.equal(game.getCurrentMode(), game.GAME_MODES.sandbox);
+  assert.equal(game.getSelectedMap(), game.MAP_TYPES.archeryRange);
 });

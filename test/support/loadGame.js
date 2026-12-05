@@ -302,7 +302,6 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       getAutoContinue: () => autoContinue,
       setAutoContinue: (value) => { autoContinue = value; },
       canAfford,
-      getHordeSpawnTimer: () => hordeSpawnTimer,
       MAP_ROSTERS, FOREST_ROSTER, MARSH_ROSTER, getActiveRoster, generateWave,
       listAllMaps,
       // Anaconda-is-way-bigger follow-up: needed so a test using the full
@@ -370,7 +369,7 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // adventure are excluded from both.
       triggerStageComplete,
       getStageCompleteStats: () => stageCompleteStats,
-      MAP_TYPE_ORDER, MENU_MODE_ORDER,
+      MAP_TYPE_ORDER,
       // The Hollow Event's own title/cover screen (direct follow-up
       // request): renderHollowSplash lets a test exercise its actual draw
       // code (same "renderX never throws" pattern as renderMap/renderUI
@@ -449,6 +448,10 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // stall string lights): lets a test call each piece's own draw
       // function directly, same convention as the rest of this list.
       drawTownBush, drawTownShopStall, drawTownDockAndBoat,
+      // Archery stand (Sandbox's own dedicated Town building, relayed from
+      // the peer session's per-building-gamemode course correction): lets
+      // a test call its draw function directly, same convention as above.
+      drawTownArcheryStand,
       getHoverRegion: () => hoverRegion,
       setHoverRegion: (region) => { hoverRegion = region; },
       getMenuGlowTime: () => menuGlowTime,

@@ -20,9 +20,12 @@ const { loadFullGameContext } = require('./support/loadGame');
 //     Blizzard splash screen ('eventselect:blizzard' -> 'blizzardSplash'),
 //     and the now-generic renderStageComplete() victory text
 //     (getStageBossName()).
-// Both theBlizzardEvent and 'blizzard' are deliberately left OUT of
-// MAP_TYPE_ORDER/MENU_MODE_ORDER — reachable only via the event-select
-// screen, never the normal "Choose a Map"/"Choose a Mode" carousels.
+// theBlizzardEvent is deliberately left OUT of MAP_TYPE_ORDER —
+// reachable only via the event-select screen, never the normal
+// "Choose a Map" carousel (the old "Choose a Mode" carousel this comment
+// used to also mention was removed entirely once Horde Mode was dropped
+// and Sandbox moved to its own building, leaving Medium as the only mode
+// a map can be played in).
 
 function makeNoopCtx() {
   return new Proxy(
@@ -74,7 +77,7 @@ test("renderMap never throws for The Blizzard Event's own terrain/decor", () => 
 
 // --- GAME_MODES.blizzard ----------------------------------------------------
 
-test('GAME_MODES.blizzard is a real mode (standard multipliers) with its own round cap, excluded from the normal mode-select list', () => {
+test('GAME_MODES.blizzard is a real mode (standard multipliers) with its own round cap, only reachable through its own dedicated entry point', () => {
   const game = loadFullGameContext();
   const mode = game.GAME_MODES.blizzard;
   assert.equal(mode.adventureRoundCap, 50);
@@ -82,8 +85,6 @@ test('GAME_MODES.blizzard is a real mode (standard multipliers) with its own rou
   assert.equal(mode.speedMultiplier, 1);
   assert.equal(mode.bountyMultiplier, 1);
   assert.equal(mode.sandbox, false);
-  assert.equal(mode.horde, false);
-  assert.equal(game.MENU_MODE_ORDER.includes('blizzard'), false);
 });
 
 // --- BLIZZARD_ROSTER: the 7 named creatures + single-boss-tier cadence ---

@@ -24,8 +24,7 @@ const { loadGameContext, loadFullGameContext } = require('./support/loadGame');
 //     enemies in a way that could trivialize a boss fight").
 //   - The trigger is a single "already fired this round?" guard checked
 //     every frame (game.js's lanternfishTriggeredRound), rather than
-//     hooking every individual place `round` can advance — covers
-//     startNextRound() and Horde Mode's own manual increment alike.
+//     hooking every individual place `round` can advance.
 
 test('eatRandomEligibleEnemy never eats a boss, picks uniformly among non-boss enemies, and returns null when nothing is eligible', () => {
   const game = loadGameContext();

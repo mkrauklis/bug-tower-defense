@@ -102,13 +102,12 @@ test('health hitting 0 triggers Game Over', () => {
 
 test('triggerGameOver snapshots the round and mode name at the moment the run ended', () => {
   const game = loadFullGameContext();
-  game.startGame('horde');
+  game.startGame('medium');
   // Advance a bit so round isn't just 1, matching a real mid-run loss.
-  for (let i = 0; i < 300; i += 1) game.update(1 / 60);
-  const roundAtLoss = game.getRound();
+  game.setRound(5);
 
   game.triggerGameOver();
 
   assert.equal(game.getGameState(), 'gameOver');
-  assert.deepEqual(game.getGameOverStats(), { round: roundAtLoss, modeName: 'Horde Mode' });
+  assert.deepEqual(game.getGameOverStats(), { round: 5, modeName: 'Medium' });
 });

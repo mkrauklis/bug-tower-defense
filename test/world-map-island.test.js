@@ -65,7 +65,7 @@ test('drawWorldMapIsland renders without throwing, across a few different box si
   assert.doesNotThrow(() => game.drawWorldMapIsland(ctx, 10, 10, 1200, 600, 99));
 });
 
-test('renderWorldMap draws the island backdrop and one pin per real terrain map, same region ids as before the rework', () => {
+test('renderWorldMap draws the island backdrop and one pin per real terrain map, same region ids as before the rework (each pin now starts Medium directly, the old intermediate mode-select step removed)', () => {
   const game = loadFullGameContext();
   const ctx = makeNoopCtx();
   game.activateRegion({ id: 'start:worldMap' });
@@ -74,7 +74,8 @@ test('renderWorldMap draws the island backdrop and one pin per real terrain map,
   game.MAP_TYPE_ORDER.forEach((key) => {
     const map = game.MAP_TYPES[key];
     game.activateRegion({ id: `worldmap:play:${map.id}`, data: { map } });
-    assert.equal(game.getGameState(), 'modeSelect');
+    assert.equal(game.getGameState(), 'playing');
+    assert.equal(game.getCurrentMode(), game.GAME_MODES.medium);
     assert.equal(game.getSelectedMap(), map);
     game.activateRegion({ id: 'start:worldMap' }); // back to the World Map for the next map
   });

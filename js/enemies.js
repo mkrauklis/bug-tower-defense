@@ -954,6 +954,16 @@ const MAP_ROSTERS = {
   deepSea: DEEP_SEA_ROSTER,
   hollow: HOLLOW_ROSTER,
   blizzard: BLIZZARD_ROSTER,
+  // Archery Range (Sandbox's own new dedicated map — see map.js's own
+  // "Terrain: Archery Range" section): Sandbox's spawn-enemy panel
+  // (renderSandboxSpawnSection, game.js) reads whatever roster the
+  // active map resolves to here, so SOME roster has to back it even
+  // though nothing about the range itself is forest-themed. Forest's
+  // own roster, same one the game already defaults to before any run
+  // starts — simplest, most "basic testing ground" choice rather than
+  // introducing a dedicated roster for a map with no thematic enemies
+  // of its own.
+  archery: FOREST_ROSTER,
 };
 
 // Falls back to the Forest roster if the active map's terrain isn't a
@@ -1828,27 +1838,6 @@ function spawnWave(composition) {
       spawnDelay += 0.5; // stagger spawns half a second apart so they don't overlap
     }
   });
-}
-
-// Horde Mode's spawner: same per-enemy 0.5s stagger as spawnWave() above,
-// but appends to whatever's already alive instead of replacing it — Horde
-// has no "wave" boundary to clear first, so each new batch has to land on
-// top of however many enemies (from earlier batches) are still alive.
-// Returns the batch's own total stagger duration (seconds from this call
-// until its last enemy spawns) so the caller can time the *next* batch to
-// start exactly then — see startHordeBatch() in game.js — keeping the
-// overall spawn cadence seamless instead of bursty.
-function spawnWaveAdditive(composition) {
-  let spawnDelay = 0;
-
-  composition.forEach((entry) => {
-    for (let i = 0; i < entry.count; i += 1) {
-      activeEnemies.push(createEnemyInstance(entry, spawnDelay));
-      spawnDelay += 0.5;
-    }
-  });
-
-  return Math.max(0, spawnDelay - 0.5);
 }
 
 // Sandbox mode: spawns exactly one enemy immediately (no stagger delay —

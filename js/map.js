@@ -4127,6 +4127,167 @@ function drawLanternfish(ctx, x, y, visibility, time = 0) {
 }
 
 // ---------------------------------------------------------------------------
+// Terrain: Archery Range (new built-in map — direct new-direction request,
+// relayed from the peer session, replacing the earlier "Alchemy" secret-
+// mode-select detour entirely): "instead for gamemodes they each have
+// their own building... sandbox will just be archery and the map will
+// look like an archery map." Sandbox is now reached only through its own
+// dedicated Town-hub building (see drawTownArcheryStand/'start:archery'
+// in game.js) rather than the ordinary map-select carousel, so this map
+// is deliberately left OUT of MAP_TYPE_ORDER below — same "own-building-
+// only" treatment The Hollow/Blizzard Events already get. A bright, open
+// grass clearing (deliberately lighter than Deep Forest's own dark
+// canopy green — a real archery range is an open field, not dense
+// woods), ringed by a few trees rather than filled with them.
+// ---------------------------------------------------------------------------
+
+const ARCHERY_TARGET = { x: 860, y: 320, size: 46, radius: 56 };
+
+const ARCHERY_SPAWN_EDGE = { x1: -10, y1: 60, x2: -10, y2: 580 };
+
+// Hay bales — a short, nearly-round capsule (length only ~2.3x its own
+// radius, vs. a fallen log's much longer/thinner proportions) so the
+// same {x1,y1,x2,y2,radius} obstacle shape every open-field map already
+// uses still reads as a squat round bale rather than a log reskinned.
+const ARCHERY_HAY_BALES = [
+  { x1: 110, y1: 100, x2: 190, y2: 100, radius: 26 },
+  { x1: 440, y1: 70, x2: 500, y2: 70, radius: 24 },
+  { x1: 140, y1: 330, x2: 210, y2: 330, radius: 26 },
+  { x1: 380, y1: 230, x2: 440, y2: 230, radius: 24 },
+  { x1: 310, y1: 500, x2: 380, y2: 500, radius: 26 },
+  { x1: 610, y1: 520, x2: 670, y2: 520, radius: 24 },
+];
+
+const ARCHERY_DECOR = {
+  target: ARCHERY_TARGET,
+  bales: ARCHERY_HAY_BALES,
+  // A tree line around the field's edges only (not scattered through
+  // the middle like Deep Forest's own dense canopy) — reads as a
+  // clearing bounded by woods rather than a forest with trees removed.
+  trees: [
+    { x: 40, y: 60, r: 24 }, { x: 40, y: 320, r: 26 }, { x: 40, y: 580, r: 24 },
+    { x: 480, y: 20, r: 20 }, { x: 480, y: 610, r: 20 },
+    { x: 900, y: 60, r: 22 }, { x: 900, y: 580, r: 26 },
+  ],
+  grassTufts: [
+    { x: 150, y: 110 }, { x: 260, y: 230 }, { x: 460, y: 260 }, { x: 560, y: 340 },
+    { x: 700, y: 540 }, { x: 830, y: 220 }, { x: 70, y: 420 }, { x: 320, y: 410 },
+    { x: 600, y: 120 }, { x: 870, y: 480 }, { x: 200, y: 500 }, { x: 740, y: 260 },
+  ],
+};
+
+// A hay bale obstacle — same capsule collision/art technique
+// drawFallenLog (Deep Forest, above) uses, just painted as straw rather
+// than wood: a gold fill, a few curved twine ties wrapped around the
+// bale's own rounded cross-section (rather than straight bark-tick
+// lines, since a real bale's ties follow its curve), and a couple of
+// loose straw-grain strokes for texture.
+function drawHayBale(ctx, obstacle) {
+  const { x1, y1, x2, y2, radius } = obstacle;
+  const angle = Math.atan2(y2 - y1, x2 - x1);
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  const cx = (x1 + x2) / 2;
+  const cy = (y1 + y2) / 2;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+
+  ctx.fillStyle = '#c9a227';
+  ctx.beginPath();
+  ctx.moveTo(-length / 2, -radius);
+  ctx.lineTo(length / 2, -radius);
+  ctx.arc(length / 2, 0, radius, -Math.PI / 2, Math.PI / 2);
+  ctx.lineTo(-length / 2, radius);
+  ctx.arc(-length / 2, 0, radius, Math.PI / 2, -Math.PI / 2);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#7a5a1e';
+  ctx.lineWidth = Math.max(1.5, radius * 0.12);
+  [-length * 0.28, 0, length * 0.28].forEach((tx) => {
+    ctx.beginPath();
+    ctx.ellipse(tx, 0, radius * 0.22, radius, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  ctx.strokeStyle = shadeColor('#c9a227', -18);
+  ctx.lineWidth = Math.max(1, radius * 0.08);
+  for (let i = 0; i < 4; i += 1) {
+    const tx = -length / 2 + (i / 3) * length;
+    ctx.beginPath();
+    ctx.moveTo(tx, -radius * 0.6);
+    ctx.lineTo(tx + radius * 0.3, radius * 0.6);
+    ctx.stroke();
+  }
+
+  applyBlobShading(ctx, 0, 0, Math.max(length / 2, radius));
+  ctx.restore();
+}
+
+// The goal structure: a standard 5-ring archery target (white/black/
+// blue/red/gold, outside in, the real World Archery color order) on a
+// 3-legged wooden stand, with a couple of arrows stuck in the face — the
+// thing enemies are attacking, so it reads as an active, defended range
+// rather than a plain prop, same "goal reads as inhabited" role
+// drawForestCabin's own lit doorway plays for Deep Forest.
+function drawArcheryTarget(ctx, x, y, size) {
+  ctx.save();
+  const faceY = y - size * 0.15;
+
+  ctx.strokeStyle = '#5a3c22';
+  ctx.lineWidth = Math.max(2, size * 0.07);
+  ctx.lineCap = 'round';
+  [-0.5, 0, 0.5].forEach((dx) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y - size * 0.15);
+    ctx.lineTo(x + dx * size * 0.9, y + size * 0.75);
+    ctx.stroke();
+  });
+
+  ctx.fillStyle = '#d8c389';
+  ctx.beginPath();
+  ctx.arc(x, faceY, size * 0.72, 0, Math.PI * 2);
+  ctx.fill();
+
+  const ringColors = ['#f4f4f4', '#2a2a2a', '#2f7a9c', '#c23b2e', '#ffcc33'];
+  ringColors.forEach((color, i) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, faceY, size * 0.68 * (1 - i / ringColors.length), 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.strokeStyle = '#3a2a1a';
+  ctx.lineWidth = Math.max(1.5, size * 0.05);
+  [[-0.18, -0.1], [0.12, 0.05]].forEach(([dx, dy]) => {
+    const ax = x + dx * size;
+    const ay = faceY + dy * size;
+    ctx.beginPath();
+    ctx.moveTo(ax - size * 0.3, ay + size * 0.4);
+    ctx.lineTo(ax, ay);
+    ctx.stroke();
+    ctx.fillStyle = '#c23b2e';
+    ctx.beginPath();
+    ctx.moveTo(ax - size * 0.32, ay + size * 0.44);
+    ctx.lineTo(ax - size * 0.22, ay + size * 0.36);
+    ctx.lineTo(ax - size * 0.28, ay + size * 0.52);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  applyBlobShading(ctx, x, faceY, size * 0.68);
+  ctx.restore();
+}
+
+function renderArcheryDecor(ctx, decor) {
+  decor.grassTufts.forEach((tuft) => drawGrassTuft(ctx, tuft.x, tuft.y));
+  decor.trees.forEach((tree) => drawMapTree(ctx, tree.x, tree.y, tree.r));
+  if (decor.bales) decor.bales.forEach((bale) => drawHayBale(ctx, bale));
+  if (decor.target) drawArcheryTarget(ctx, decor.target.x, decor.target.y, decor.target.size);
+}
+
+// ---------------------------------------------------------------------------
 // Terrain theme registry — each theme owns a background color plus a decor
 // renderer taking that map's own `decor` object. renderMap()/
 // renderMapPreview() below both dispatch through this rather than
@@ -4209,6 +4370,10 @@ const TERRAIN_THEMES = {
   // -6% darkening but a much bigger cut since this request explicitly
   // asked for "darker," not just "slightly."
   deepSea: { background: '#060c14', renderDecor: renderDeepSeaDecor },
+  // Archery Range (new built-in map, see its own section above): a
+  // bright, open grass green rather than any existing theme's own dark
+  // canopy shade — a real archery range is a sunlit clearing.
+  archery: { background: '#4f7a3a', renderDecor: renderArcheryDecor },
 };
 
 // Fills the world background for the active theme — a flat
@@ -4457,6 +4622,32 @@ const MAP_TYPES = {
     goal: BLIZZARD_GOAL,
     obstacles: BLIZZARD_ICE_BLOCKS,
     spawnEdge: BLIZZARD_SPAWN_EDGE,
+  },
+  // Archery Range (new built-in map — see its own "Terrain: Archery
+  // Range" section above for the full design/request context).
+  // Deliberately NOT in MAP_TYPE_ORDER below — like the 2 Events above,
+  // only ever reached via its own dedicated Town-hub building
+  // ('start:archery' in game.js), never the normal "Choose a Map"
+  // carousel.
+  archeryRange: {
+    id: 'archeryRange',
+    name: 'Archery Range',
+    builtin: true,
+    // Harmless unused placeholder, same "never actually drawn since
+    // MAP_OPEN_FIELD skips the path-stroke step" convention Deep Sea's
+    // own placeholder below uses — a straight spawn-edge-to-goal line.
+    paths: [[
+      { x: ARCHERY_SPAWN_EDGE.x1, y: (ARCHERY_SPAWN_EDGE.y1 + ARCHERY_SPAWN_EDGE.y2) / 2 },
+      { x: ARCHERY_TARGET.x, y: ARCHERY_TARGET.y },
+    ]],
+    pathWidth: 56,
+    pathColors: { outline: '#7a5a1e', fill: '#c9a227' },
+    terrain: 'archery',
+    decor: ARCHERY_DECOR,
+    openField: true,
+    goal: ARCHERY_TARGET,
+    obstacles: ARCHERY_HAY_BALES,
+    spawnEdge: ARCHERY_SPAWN_EDGE,
   },
   // Deep Sea (direct request: "ruins, sand... dark blue... the [goal
   // structure] will be a submarine" — see DEEP_SEA_SUBMARINE/

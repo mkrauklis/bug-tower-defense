@@ -2,28 +2,26 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadFullGameContext } = require('./support/loadGame');
 
-test('GAME_MODES has exactly medium, horde, sandbox, and adventure, with the expected multipliers/flags', () => {
+test('GAME_MODES has exactly medium, sandbox, adventure, and blizzard, with the expected multipliers/flags (Horde Mode removed per direct request, relayed from the peer session)', () => {
   const game = loadFullGameContext();
-  const { medium, horde, sandbox } = game.GAME_MODES;
+  const { medium, sandbox } = game.GAME_MODES;
 
   // adventure (The Hollow Event / "Adventures," direct request relayed
   // from the peer session) joined this list later — see
   // test/the-hollow-event.test.js for its own dedicated coverage (its
-  // round cap, exclusion from MENU_MODE_ORDER, etc.); this test only
-  // needed its own key added to the exact-member-list assertion below.
-  assert.deepEqual(Object.keys(game.GAME_MODES).sort(), ['adventure', 'horde', 'medium', 'sandbox']);
+  // round cap, exclusion from the old mode picker, etc.); blizzard (The
+  // Blizzard Event) joined the same way — see
+  // test/the-blizzard-event.test.js. Horde was removed outright, not
+  // folded into anything else — see GAME_MODES's own comment in game.js.
+  assert.deepEqual(Object.keys(game.GAME_MODES).sort(), ['adventure', 'blizzard', 'medium', 'sandbox']);
 
   assert.deepEqual(
-    { health: medium.healthMultiplier, speed: medium.speedMultiplier, bounty: medium.bountyMultiplier, sandbox: medium.sandbox, horde: medium.horde },
-    { health: 1, speed: 1, bounty: 1, sandbox: false, horde: false }
+    { health: medium.healthMultiplier, speed: medium.speedMultiplier, bounty: medium.bountyMultiplier, sandbox: medium.sandbox },
+    { health: 1, speed: 1, bounty: 1, sandbox: false }
   );
   assert.deepEqual(
-    { health: horde.healthMultiplier, speed: horde.speedMultiplier, bounty: horde.bountyMultiplier, sandbox: horde.sandbox, horde: horde.horde },
-    { health: 1, speed: 1, bounty: 1, sandbox: false, horde: true }
-  );
-  assert.deepEqual(
-    { health: sandbox.healthMultiplier, speed: sandbox.speedMultiplier, bounty: sandbox.bountyMultiplier, sandbox: sandbox.sandbox, horde: sandbox.horde },
-    { health: 1, speed: 1, bounty: 1, sandbox: true, horde: false }
+    { health: sandbox.healthMultiplier, speed: sandbox.speedMultiplier, bounty: sandbox.bountyMultiplier, sandbox: sandbox.sandbox },
+    { health: 1, speed: 1, bounty: 1, sandbox: true }
   );
 });
 
@@ -212,65 +210,4 @@ test('a kill in Sandbox still pays its bounty but is never recorded as defeated'
 
   assert.equal(game.getMoney(), moneyBefore + 2); // normal economy still active in Sandbox
   assert.ok(!game.getDefeatedEnemyKeys().includes('fly')); // but it doesn't unlock itself
-});
-
-// --- Horde Mode ---------------------------------------------------------
-// Horde's own spawn-pacing/doubling logic is generic engine, independent
-// of which enemy types exist — exercised here against Deep Forest's real
-// roster (the default active map), same as every other mode.
-
-test('startGame(horde) spawns an initial batch immediately, doubled vs. the normal round-1 count', () => {
-  const game = loadFullGameContext();
-  game.startGame('medium');
-  const normalRound1Count = game.getActiveEnemies().length;
-  assert.ok(normalRound1Count > 0);
-
-  const hordeGame = loadFullGameContext();
-  hordeGame.startGame('horde');
-  assert.equal(hordeGame.getCurrentMode().horde, true);
-  assert.equal(hordeGame.getRound(), 1);
-  assert.equal(hordeGame.getActiveEnemies().length, normalRound1Count * 2);
-});
-
-test('Horde Mode never gates on clearing: the next batch lands on top of survivors, not after them', () => {
-  const game = loadFullGameContext();
-  game.startGame('horde');
-  const firstBatchCount = game.getActiveEnemies().length;
-  assert.ok(firstBatchCount > 0);
-
-  // Run well past the first batch's own spawn-stagger duration without
-  // killing anything — a real wave-gated mode would just sit idle here.
-  for (let i = 0; i < 600; i += 1) game.update(1 / 60); // 10 simulated seconds
-
-  assert.ok(game.getActiveEnemies().length > firstBatchCount); // a second batch landed on top
-  assert.ok(game.getRound() > 1); // the round counter advanced with it
-});
-
-test('Horde Mode keeps spawning with zero gap: the spawn timer never sits idle at exactly 0 between batches', () => {
-  const game = loadFullGameContext();
-  game.startGame('horde');
-
-  let sawPositiveAfterHittingZero = false;
-  for (let i = 0; i < 300; i += 1) {
-    game.update(1 / 60);
-    if (game.getHordeSpawnTimer() > 0) sawPositiveAfterHittingZero = true;
-  }
-  // The timer should be actively counting back up (a new batch queued),
-  // not stuck at/below 0 waiting on something — if it were stuck, this
-  // would stay false since it'd never tick positive again mid-run.
-  assert.ok(sawPositiveAfterHittingZero);
-});
-
-test('Horde Mode ignores autoContinue/Next Round entirely (no wave-cleared gating to drive)', () => {
-  const game = loadFullGameContext();
-  game.startGame('horde');
-  game.setAutoContinue(false);
-
-  game.getActiveEnemies().length = 0; // simulate every enemy dying at once
-  const roundBefore = game.getRound();
-  game.update(1 / 60);
-
-  // Round only advances via the horde spawn timer, never just because
-  // activeEnemies hit 0 (that's the old auto-continue condition).
-  assert.equal(game.getRound(), roundBefore);
 });
