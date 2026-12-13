@@ -1337,6 +1337,11 @@ function updateTowerAttack(tower, x, y, deltaSeconds) {
     }
     tower.attackCooldown = tower.stats.attackInterval * auraIntervalMultiplier * fertilizerIntervalMultiplier;
     tower.attackFlash = ATTACK_FLASH_DURATION;
+    // Crab's claw-swing animation (towers.js renderTower) aims at this
+    // frozen angle rather than re-reading tower.target at render time,
+    // since target is re-picked fresh every frame above and may already
+    // have moved on to a different (or no) enemy by then.
+    tower.attackAngle = Math.atan2(tower.target.y - tower.y, tower.target.x - tower.x);
   }
 
   if (tower.puddle) updateTowerPuddle(tower, deltaSeconds);

@@ -39,9 +39,25 @@ const TOWER_TYPES = {
   // CRAB_TIER_VISUAL_SIZE (below) encodes the artwork's own actual size
   // progression directly rather than via stats.sizeMultiplier (which
   // would double up with the already-different-sized source images).
-  // Each tier's upgrade therefore only carries a damageMultiplier -- the
-  // "growing into a bigger, tougher shell" power fantasy is fully told by
-  // the sprite swap already.
+  // The Molt Path's own upgrades therefore only carry a damageMultiplier
+  // -- the "growing into a bigger, tougher shell" power fantasy is fully
+  // told by the sprite swap already.
+  //
+  // Direct follow-up: the user supplied 2 more 5-crab reference sheets
+  // (same tiny-to-huge tier progression) for Path 2/3 -- a crimson crab
+  // with increasingly massive fighting claws, and a tan/gold crab
+  // growing an ever-thicker crust of barnacles. Each path's own identity
+  // (see renderTower's path-aware sprite-key dispatch below) is told the
+  // same "sprite swap carries the power fantasy" way Molt Path's is, so
+  // their own upgrades differentiate by PLAYSTYLE instead of inventing a
+  // new mechanic: Brawler trades attack speed for much bigger hits
+  // (committed, deliberate claw-swings), Barnacle trades peak damage for
+  // a faster, longer-reaching snap (a sturdy, persistent reef-defender).
+  // All 3 paths' own numbers are this assistant's placeholder judgment
+  // call (no balance spec given beyond the art itself), tuned so their
+  // final (tier-4) DPS lands in the same rough neighborhood (~45-65)
+  // despite the very different interval/range/damage mixes -- flagged
+  // here same as every other undirected number in this file.
   //
   // Placeholder balance (no spec given beyond "animate this crab art" --
   // this assistant's own judgment call, flagged here same as every other
@@ -90,8 +106,64 @@ const TOWER_TYPES = {
           },
         ],
       },
-      null,
-      null,
+      {
+        name: 'Brawler Path',
+        upgrades: [
+          {
+            name: 'Iron Grip',
+            description: 'A crimson, heavy-duty claw develops — slower swings, but each one lands much harder.',
+            cost: 60,
+            effects: { damageMultiplier: 1.9, attackIntervalMultiplier: 1.1, color: '#b43a2a' },
+          },
+          {
+            name: 'Crusher Claw',
+            description: "The claw's serrated ridge thickens — even heavier hits, at an even more deliberate pace.",
+            cost: 300,
+            effects: { damageMultiplier: 2.0, attackIntervalMultiplier: 1.1 },
+          },
+          {
+            name: 'Siege Pincer',
+            description: 'A towering, spine-covered claw now — every swing is a genuine haymaker.',
+            cost: 700,
+            effects: { damageMultiplier: 2.1, attackIntervalMultiplier: 1.15 },
+          },
+          {
+            name: 'Titan Claw',
+            description: 'The biggest claw in the tide pool — one committed pinch ends most fights outright.',
+            cost: 1400,
+            effects: { damageMultiplier: 2.3, attackIntervalMultiplier: 1.15 },
+          },
+        ],
+      },
+      {
+        name: 'Barnacle Path',
+        upgrades: [
+          {
+            name: 'Barnacle Crust',
+            description: 'A hardy crust of barnacles grows over the shell — quicker, steadier snaps with a longer reach.',
+            cost: 60,
+            effects: { damageMultiplier: 1.3, attackIntervalMultiplier: 0.85, rangeMultiplier: 1.1, color: '#c9a227' },
+          },
+          {
+            name: 'Tidepool Veteran',
+            description: "Years on the reef sharpen this crab's reach and reflexes alike.",
+            cost: 300,
+            effects: { damageMultiplier: 1.4, attackIntervalMultiplier: 0.9, rangeMultiplier: 1.1 },
+          },
+          {
+            name: 'Reef Sentinel',
+            description: 'Barnacle-crusted and broad-shelled — holds its ground and keeps snapping.',
+            cost: 700,
+            effects: { damageMultiplier: 1.5, attackIntervalMultiplier: 0.9, rangeMultiplier: 1.15 },
+          },
+          {
+            name: 'Living Reef',
+            description: 'A whole miniature reef has grown across its shell — relentless, far-reaching, and always ready.',
+            cost: 1400,
+            effects: { damageMultiplier: 1.7, attackIntervalMultiplier: 0.85, rangeMultiplier: 1.2 },
+          },
+        ],
+      },
     ],
   },
 };
@@ -135,6 +207,14 @@ function createTower(typeKey) {
     // applyWalkingLegs() (this file) to drive the alternating-stride leg
     // animation. 0 and unused on every map before Deep Forest.
     walkPhase: 0,
+    // Angle (radians) toward whatever this tower last actually fired at,
+    // set by game.js's updateTowerAttack() the instant attackFlash resets
+    // to ATTACK_FLASH_DURATION. Read-only visual state: tower.target itself
+    // is re-evaluated every frame and may already point at a different
+    // enemy (or null) by the time this renders, so the claw-swing direction
+    // needs its own frozen snapshot of "where did that last swing aim,"
+    // same reasoning as vineLashes' own per-lash angle below.
+    attackAngle: 0,
     // Lifetime damage this specific placed tower has personally inflicted
     // (direct request: a running per-tower damage counter, shown in the
     // Selected Tower panel). Incremented in exactly one place — damageEnemy()
@@ -786,12 +866,22 @@ function shadeColor(hex, percent) {
 // MAP_OPEN_FIELD (see updateTowerMovement()/renderTower() in game.js).
 // ---------------------------------------------------------------------------
 
-// Crab is never a walker with procedural legs underneath it — its own
-// sprite already draws its legs splayed out as part of the art itself,
-// so both tables are empty (every lookup below falls back to the
-// DEFAULT_* constants, and getTowerLegCount's own crab: 0 override right
-// below keeps it from ever getting a redundant second set of legs).
-const TOWER_WALK_SPEED = {};
+// Crab is stationary (TOWER_WALK_SPEED.crab below) and never gets
+// procedural legs underneath it (TOWER_LEG_COUNT.crab below) — its own
+// sprite already draws its legs splayed out as part of the art itself.
+// Both getTowerWalkSpeed()/getTowerLegCount() read these with `??`, not
+// `||`, specifically so this explicit 0 sticks instead of being treated
+// as "missing" and falling through to the DEFAULT_* constants.
+const TOWER_WALK_SPEED = {
+  // Crab stays put once placed — a crab defending a fixed stretch of sand,
+  // not a potted plant that drifts off its own growing spot. Also sidesteps
+  // the open-field "home pot" marker game.js draws at a wandered-off
+  // tower's own home tile (drawTowerHomePot/getTowerHomePotColor below) —
+  // a planter-pot visual that never made sense for a crab in the first
+  // place; at walk speed 0 it never leaves home, so that marker simply
+  // never has anything to draw.
+  crab: 0,
+};
 const TOWER_LEG_COUNT = {
   crab: 0,
 };
@@ -800,12 +890,21 @@ const DEFAULT_TOWER_LEG_COUNT = 4;
 
 function getTowerWalkSpeed(typeKey) {
   const baseType = PRODIGY_BASE_TYPE[typeKey] || typeKey;
-  return TOWER_WALK_SPEED[baseType] || DEFAULT_TOWER_WALK_SPEED;
+  // `??` (not `||`): an explicit 0 entry (a tower that shouldn't wander at
+  // all) must stick, not silently fall through to the default just because
+  // 0 is falsy.
+  return TOWER_WALK_SPEED[baseType] ?? DEFAULT_TOWER_WALK_SPEED;
 }
 
 function getTowerLegCount(typeKey) {
   const baseType = PRODIGY_BASE_TYPE[typeKey] || typeKey;
-  return TOWER_LEG_COUNT[baseType] || DEFAULT_TOWER_LEG_COUNT;
+  // `??`, not `||`: the whole point of crab's explicit 0 entry above is "no
+  // procedural legs at all, its own sprite already draws them" — `||` would
+  // treat that 0 as "missing" and silently fall through to the 4-leg
+  // default, drawing a redundant, crab-inappropriate second set of thin
+  // stroked legs under the sprite (this is what was showing up as the
+  // crab appearing to have "roots").
+  return TOWER_LEG_COUNT[baseType] ?? DEFAULT_TOWER_LEG_COUNT;
 }
 
 // Simple alternating-stride legs drawn below a tower's own body — "simple
@@ -932,6 +1031,20 @@ function getTowerVisualSize(tower) {
 // reference art, not an invented curve.
 const CRAB_TIER_VISUAL_SIZE = [16, 28, 39, 51, 71];
 
+// Path-aware sprite key (Brawler/Barnacle Path follow-up): tier 0 (freshly
+// placed, upgradesPurchased 0, chosenPath still null -- nothing committed
+// to yet) is always the shared base-crab look from the original reference
+// sheet, same image regardless of which path gets bought first. Once a
+// path IS chosen, upgradesPurchased (1-4) never goes back to 0, so there's
+// no ambiguity about which image family applies. Molt Path (chosenPath 0)
+// keeps using the original tower-crab-0..4 keys directly -- it was already
+// built this way before the other 2 paths existed, no reason to rename it.
+function getCrabSpriteKey(tower) {
+  if (tower.chosenPath === 1) return `tower-crab-brawler-${tower.upgradesPurchased}`;
+  if (tower.chosenPath === 2) return `tower-crab-barnacle-${tower.upgradesPurchased}`;
+  return `tower-crab-${tower.upgradesPurchased}`;
+}
+
 function renderTower(ctx, tower, x, y, time) {
   const size = getTowerVisualSize(tower);
   const flashAmount = tower.attackFlash / ATTACK_FLASH_DURATION;
@@ -949,11 +1062,68 @@ function renderTower(ctx, tower, x, y, time) {
   // fall back to, so an unloaded sprite falls back to a flat circle
   // (drawFallbackCircle's own precedent in enemies.js) instead.
   const tierSize = CRAB_TIER_VISUAL_SIZE[tower.upgradesPurchased] * (1 + flashAmount * 0.15);
-  if (drawCenteredSpriteNatural(ctx, `tower-crab-${tower.upgradesPurchased}`, x, y, tierSize, true)) return;
-  ctx.fillStyle = tower.stats.color;
+  const spriteDrawn = drawCenteredSpriteNatural(ctx, getCrabSpriteKey(tower), x, y, tierSize, true);
+  if (!spriteDrawn) {
+    ctx.fillStyle = tower.stats.color;
+    ctx.beginPath();
+    ctx.arc(x, y, tierSize / 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Claw-swing attack animation (direct follow-up: "make them swing their
+  // claw at enemies to attack" -- a real hand-drawn swing/attack sprite is
+  // a future follow-up once the user supplies those frames; this is a
+  // procedural vector overlay in the meantime, same "ship something real
+  // now, swap in real art later" spirit as every sprite/procedural
+  // fallback elsewhere in this file). `swing` traces the same up-and-back
+  // envelope regardless of which way attackFlash is counting: 0 at the
+  // instant of firing, peaking at 1 halfway through the flash window, back
+  // to 0 as it ends -- so the claw snaps out toward attackAngle and snaps
+  // back shut, timed to the attack itself rather than looping independently
+  // of it.
+  const swing = Math.sin(flashAmount * Math.PI);
+  drawCrabClaw(ctx, x, y, tierSize, tower.stats.color, tower.attackAngle, swing);
+}
+
+// See renderTower's own call site above for the animation-timing rationale.
+// A single pincer: a forearm stroke from the body out to a pivot point,
+// then two tip strokes splaying apart from that pivot (the "gape"), plus a
+// small filled knuckle circle so the two tip strokes read as one claw
+// rather than a bare V. At rest (swing 0) it's tucked in tight near the
+// body at a fixed idle angle with the tips nearly closed; at full swing
+// (swing 1) it's reached out toward `attackAngle` with the tips splayed
+// wide, like a snap mid-strike.
+function drawCrabClaw(ctx, x, y, size, color, attackAngle, swing) {
+  const restAngle = -Math.PI / 2.4;
+  const angle = restAngle + (attackAngle - restAngle) * swing;
+  const reach = size * (0.35 + swing * 0.45);
+  const gape = 0.12 + swing * 0.4;
+  const pivotX = x + Math.cos(angle) * size * 0.25;
+  const pivotY = y + Math.sin(angle) * size * 0.25;
+
+  ctx.save();
+  ctx.strokeStyle = shadeColor(color, -20);
+  ctx.fillStyle = shadeColor(color, -20);
+  ctx.lineWidth = Math.max(1.5, size * 0.1);
+  ctx.lineCap = 'round';
+
   ctx.beginPath();
-  ctx.arc(x, y, tierSize / 2, 0, Math.PI * 2);
+  ctx.moveTo(x, y);
+  ctx.lineTo(pivotX, pivotY);
+  ctx.stroke();
+
+  [-1, 1].forEach((side) => {
+    const tipAngle = angle + side * gape;
+    ctx.beginPath();
+    ctx.moveTo(pivotX, pivotY);
+    ctx.lineTo(pivotX + Math.cos(tipAngle) * reach * 0.6, pivotY + Math.sin(tipAngle) * reach * 0.6);
+    ctx.stroke();
+  });
+
+  ctx.beginPath();
+  ctx.arc(pivotX, pivotY, size * 0.1, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 }
 
 // Ground-layer effects (e.g. magma puddles) — drawn separately so callers

@@ -33,7 +33,7 @@ function makeNoopCtx() {
   );
 }
 
-test('TOWER_TYPES.crab has sane base stats and a single real upgrade path (Molt Path) with exactly 4 tiers, the other 2 paths not yet designed', () => {
+test('TOWER_TYPES.crab has sane base stats and all 3 upgrade paths fully designed (Molt/Brawler/Barnacle), each exactly 4 tiers', () => {
   const game = loadFullGameContext();
   const crab = game.TOWER_TYPES.crab;
   assert.equal(crab.name, 'Crab');
@@ -42,16 +42,42 @@ test('TOWER_TYPES.crab has sane base stats and a single real upgrade path (Molt 
   assert.ok(crab.baseStats.attackInterval > 0);
 
   assert.equal(crab.upgradePaths.length, 3);
-  assert.equal(crab.upgradePaths[0].name, 'Molt Path');
-  assert.equal(crab.upgradePaths[0].upgrades.length, 4);
-  assert.equal(crab.upgradePaths[1], null);
-  assert.equal(crab.upgradePaths[2], null);
-
-  // Every tier should hit harder than the last — "growing into a bigger,
-  // tougher shell" should be a real, monotonic power increase.
-  crab.upgradePaths[0].upgrades.forEach((upgrade) => {
-    assert.ok(upgrade.effects.damageMultiplier > 1);
+  const names = ['Molt Path', 'Brawler Path', 'Barnacle Path'];
+  crab.upgradePaths.forEach((path, i) => {
+    assert.equal(path.name, names[i]);
+    assert.equal(path.upgrades.length, 4);
+    // Every path's own damage should climb tier over tier — whatever else
+    // a path's identity trades away (attack speed, range), it should never
+    // regress on its own damage curve.
+    path.upgrades.forEach((upgrade) => {
+      assert.ok(upgrade.effects.damageMultiplier > 1, `${path.name} upgrade "${upgrade.name}" should hit harder than base`);
+    });
   });
+});
+
+test('Brawler Path trades attack speed for bigger hits; Barnacle Path trades peak damage for speed + range — each path a distinct playstyle, not just a Molt Path reskin', () => {
+  const game = loadFullGameContext();
+  const crab = game.TOWER_TYPES.crab;
+  const brawler = crab.upgradePaths[1];
+  const barnacle = crab.upgradePaths[2];
+
+  // Brawler: every tier slows the attack down (committed, heavy swings).
+  brawler.upgrades.forEach((upgrade) => {
+    assert.ok(upgrade.effects.attackIntervalMultiplier > 1, `${upgrade.name} should slow the attack down`);
+  });
+
+  // Barnacle: every tier speeds the attack up and extends range.
+  barnacle.upgrades.forEach((upgrade) => {
+    assert.ok(upgrade.effects.attackIntervalMultiplier < 1, `${upgrade.name} should speed the attack up`);
+    assert.ok(upgrade.effects.rangeMultiplier > 1, `${upgrade.name} should extend range`);
+  });
+
+  // Each path tints the crab's own color on its first upgrade (reusing the
+  // generic effects.color plumbing purchaseUpgrade already has) so the
+  // claw-swing overlay and flat-circle fallback both read as that path's
+  // own identity rather than staying tan forever.
+  assert.ok(brawler.upgrades[0].effects.color, 'expected Brawler Path to tint the crab crimson');
+  assert.ok(barnacle.upgrades[0].effects.color, 'expected Barnacle Path to tint the crab gold/tan');
 });
 
 test("SHOP_ITEMS lists Crab, visible by default (not Barks-gated like Booming Bananas/Thorns)", () => {
@@ -62,13 +88,38 @@ test("SHOP_ITEMS lists Crab, visible by default (not Barks-gated like Booming Ba
   assert.ok(game.getVisibleShopItems().some((i) => i.typeKey === 'crab'));
 });
 
-test('SPRITE_MANIFEST registers exactly 5 crab tier sprites, each pointing at its own cropped PNG', () => {
+test('SPRITE_MANIFEST registers 5 Molt-tier sprites plus 4 Brawler and 4 Barnacle tier sprites (tier 0 is shared, so those 2 paths start at tier 1)', () => {
   const game = loadFullGameContext();
   const crabKeys = Object.keys(game.SPRITE_MANIFEST).filter((key) => key.startsWith('tower-crab-'));
-  assert.deepEqual(crabKeys.sort(), ['tower-crab-0', 'tower-crab-1', 'tower-crab-2', 'tower-crab-3', 'tower-crab-4']);
-  crabKeys.forEach((key, i) => {
-    assert.equal(game.SPRITE_MANIFEST[key], `sprites/towers/crab/tier-${key.split('-')[2]}.png`);
-  });
+  assert.deepEqual(crabKeys.sort(), [
+    'tower-crab-0', 'tower-crab-1', 'tower-crab-2', 'tower-crab-3', 'tower-crab-4',
+    'tower-crab-barnacle-1', 'tower-crab-barnacle-2', 'tower-crab-barnacle-3', 'tower-crab-barnacle-4',
+    'tower-crab-brawler-1', 'tower-crab-brawler-2', 'tower-crab-brawler-3', 'tower-crab-brawler-4',
+  ]);
+  assert.equal(game.SPRITE_MANIFEST['tower-crab-0'], 'sprites/towers/crab/tier-0.png');
+  assert.equal(game.SPRITE_MANIFEST['tower-crab-brawler-2'], 'sprites/towers/crab/brawler-2.png');
+  assert.equal(game.SPRITE_MANIFEST['tower-crab-barnacle-3'], 'sprites/towers/crab/barnacle-3.png');
+});
+
+test('getCrabSpriteKey picks the shared base look before a path is chosen, then follows whichever path got bought first', () => {
+  const game = loadFullGameContext();
+  const crab = game.createTower('crab');
+
+  assert.equal(game.getCrabSpriteKey(crab), 'tower-crab-0');
+
+  game.purchaseUpgrade(crab, 1); // commits to Brawler Path (index 1)
+  assert.equal(crab.chosenPath, 1);
+  assert.equal(game.getCrabSpriteKey(crab), 'tower-crab-brawler-1');
+  game.purchaseUpgrade(crab, 1);
+  assert.equal(game.getCrabSpriteKey(crab), 'tower-crab-brawler-2');
+
+  const barnacleCrab = game.createTower('crab');
+  game.purchaseUpgrade(barnacleCrab, 2); // commits to Barnacle Path (index 2)
+  assert.equal(game.getCrabSpriteKey(barnacleCrab), 'tower-crab-barnacle-1');
+
+  const moltCrab = game.createTower('crab');
+  game.purchaseUpgrade(moltCrab, 0); // commits to Molt Path (index 0) -- keeps the original key scheme
+  assert.equal(game.getCrabSpriteKey(moltCrab), 'tower-crab-1');
 });
 
 test('CRAB_TIER_VISUAL_SIZE has exactly 5 positive, strictly increasing sizes (matching the reference sheet\'s own growth)', () => {
@@ -92,9 +143,41 @@ test('a Crab tower renders without throwing at every tier (fresh placement throu
   assert.equal(crab.upgradesPurchased, 4);
 });
 
-test('Crab gets no procedural walking legs on an open-field map (its sprite already draws its own legs)', () => {
+test('Crab gets no procedural walking legs and never wanders on an open-field map (its sprite already draws its own legs, and it is a fixed-position defender, not a potted plant that drifts off its own spot)', () => {
   const game = loadFullGameContext();
-  assert.equal(game.getTowerLegCount ? game.getTowerLegCount('crab') : undefined, game.getTowerLegCount ? 0 : undefined);
+  // Both lookups must use `??`, not `||` -- these are explicit 0 entries,
+  // and `||` would treat 0 as "missing" and silently fall through to the
+  // 4-leg/walk-speed-14 defaults instead (the actual bug behind the
+  // "crab has roots and wanders off leaving a plant pot behind" report).
+  assert.equal(game.getTowerLegCount('crab'), 0);
+  assert.equal(game.getTowerWalkSpeed('crab'), 0);
+});
+
+test("updateTowerAttack sets tower.attackAngle toward whatever it actually just fired at, for the claw-swing animation to aim at", () => {
+  const game = loadFullGameContext();
+  const crab = game.createTower('crab');
+  crab.x = 0;
+  crab.y = 0;
+  const target = {
+    enemyKey: 'testTarget', name: 'Test Target', color: '#78909c', radius: 12,
+    maxHealth: 1000, health: 1000, speed: 0, isBoss: false, bounty: 10,
+    waypointIndex: 0, spawnDelay: 0, spawned: true, x: 100, y: 0,
+  };
+  game.getActiveEnemies().push(target);
+
+  game.updateTowerAttack(crab, crab.x, crab.y, 1 / 60);
+  assert.ok(crab.attackCooldown > 0, 'expected the crab to have fired at the enemy directly to its right');
+  assert.ok(Math.abs(crab.attackAngle - 0) < 1e-6, `expected attackAngle ~0 (straight right), got ${crab.attackAngle}`);
+});
+
+test('drawCrabClaw renders without throwing across its full rest-to-full-swing range, at every attack angle', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  [0, 0.25, 0.5, 0.75, 1].forEach((swing) => {
+    [0, Math.PI / 2, Math.PI, -Math.PI / 2].forEach((angle) => {
+      assert.doesNotThrow(() => game.drawCrabClaw(ctx, 300, 300, 40, '#c87a4a', angle, swing));
+    });
+  });
 });
 
 test('drawCenteredSpriteNatural/drawAnimatedCenteredSprite report "not drawn" (false) rather than throwing when a sprite/animation frame is not loaded or not registered', () => {

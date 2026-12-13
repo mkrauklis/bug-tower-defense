@@ -484,7 +484,7 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // raster draw helper directly, and drive the generic animation-
       // frame playback machinery built ahead of the real idle/attack
       // frames the user is supplying separately.
-      CRAB_TIER_VISUAL_SIZE, drawCenteredSpriteNatural,
+      CRAB_TIER_VISUAL_SIZE, drawCenteredSpriteNatural, drawCrabClaw, getCrabSpriteKey,
       registerAnimation, getAnimationFrameKey, getAnimationDuration, drawAnimatedCenteredSprite,
       getHoverRegion: () => hoverRegion,
       setHoverRegion: (region) => { hoverRegion = region; },

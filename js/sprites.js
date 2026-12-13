@@ -170,6 +170,11 @@ function drawAnimatedCenteredSprite(ctx, animationId, elapsed, x, y, size, pixel
 // true` on every draw call (see drawCenteredSprite/drawCenteredSpriteNatural
 // above) keeps these crisp rather than blurred by canvas's default
 // smoothing when scaled up.
+//
+// Brawler/Barnacle Path follow-up: 2 more user-supplied reference sheets,
+// same 5-crab tiny-to-huge layout, one path each (tier 0 is shared with
+// Molt Path's own tower-crab-0 -- see getCrabSpriteKey in towers.js --
+// so only tiers 1-4 need their own entries here).
 const SPRITE_MANIFEST = {
   'town-shop-stall': 'sprites/town/shop-stall.svg',
   'town-dock-boat': 'sprites/town/dock-boat.svg',
@@ -181,6 +186,14 @@ const SPRITE_MANIFEST = {
   'tower-crab-2': 'sprites/towers/crab/tier-2.png',
   'tower-crab-3': 'sprites/towers/crab/tier-3.png',
   'tower-crab-4': 'sprites/towers/crab/tier-4.png',
+  'tower-crab-brawler-1': 'sprites/towers/crab/brawler-1.png',
+  'tower-crab-brawler-2': 'sprites/towers/crab/brawler-2.png',
+  'tower-crab-brawler-3': 'sprites/towers/crab/brawler-3.png',
+  'tower-crab-brawler-4': 'sprites/towers/crab/brawler-4.png',
+  'tower-crab-barnacle-1': 'sprites/towers/crab/barnacle-1.png',
+  'tower-crab-barnacle-2': 'sprites/towers/crab/barnacle-2.png',
+  'tower-crab-barnacle-3': 'sprites/towers/crab/barnacle-3.png',
+  'tower-crab-barnacle-4': 'sprites/towers/crab/barnacle-4.png',
 };
 
 registerSprites(SPRITE_MANIFEST);
