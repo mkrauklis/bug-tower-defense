@@ -1,0 +1,14 @@
+<svg viewBox="-25 -25 50 50" xmlns="http://www.w3.org/2000/svg">
+  <!-- Banana Plant tower (base tier) -->
+  <path d="M -9 11 Q -9 16 -12 21" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="1" stroke-linecap="round" />
+  <path d="M 0 11 Q 0 16 0 21" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="1" stroke-linecap="round" />
+  <path d="M 9 11 Q 9 16 12 21" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="1" stroke-linecap="round" />
+
+  <ellipse cx="-11" cy="9" rx="5.2" ry="8.4" transform="rotate(-14.3 -11 9)" fill="#3a9b4a" />
+  <ellipse cx="0" cy="9" rx="5.2" ry="8.4" fill="#3a9b4a" />
+  <ellipse cx="11" cy="9" rx="5.2" ry="8.4" transform="rotate(14.3 11 9)" fill="#3a9b4a" />
+
+  <ellipse cx="-12.6" cy="5" rx="1.6" ry="3.2" transform="rotate(-14.3 -12.6 5)" fill="rgba(255,255,255,0.3)" />
+  <ellipse cx="-1.6" cy="5" rx="1.6" ry="3.2" fill="rgba(255,255,255,0.3)" />
+  <ellipse cx="9.4" cy="5" rx="1.6" ry="3.2" transform="rotate(14.3 9.4 5)" fill="rgba(255,255,255,0.3)" />
+</svg>

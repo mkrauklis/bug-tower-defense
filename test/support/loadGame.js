@@ -493,6 +493,10 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // ImageStub above never reports an image as loaded) without
       // throwing either way.
       isSpriteReady, SPRITE_MANIFEST,
+      // Phase 2 (towers): lets a test inspect the sprite-eligible tower
+      // list and each one's own viewBox scale ratio directly, same
+      // convention as SPRITE_MANIFEST above.
+      TOWER_SPRITE_SCALE,
       getHoverRegion: () => hoverRegion,
       setHoverRegion: (region) => { hoverRegion = region; },
       getMenuGlowTime: () => menuGlowTime,

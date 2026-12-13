@@ -2541,6 +2541,27 @@ function getTowerVisualSize(tower) {
   return Math.min(tower.stats.size, MAX_TOWER_VISUAL_SIZE);
 }
 
+// Sprite art overhaul, Phase 2 (towers): each value is that tower's own
+// sprite's square viewBox width/height expressed as a multiple of its
+// *base* `size` stat (e.g. Sunflower's sprites/towers/sunflower.svg is a
+// 52x52 viewBox authored for its base size of 20 -> 52/20 = 2.6). Scaling
+// by this ratio at draw time (rather than hardcoding an absolute pixel
+// box) keeps the sprite's own on-screen footprint exactly matching the
+// procedural art's it replaces, for exactly the tower types/tiers this
+// is actually used for (zero-upgrade Sunflower/Rose/.../Pine Tree, and
+// Thorns always) — see SPRITE_MANIFEST's own comment (sprites.js) for
+// which towers were excluded and why.
+const TOWER_SPRITE_SCALE = {
+  sunflower: 2.6,
+  rose: 2.6,
+  mushroom: 1.8,
+  corpseFlower: 3.08,
+  arcticWillow: 3.0,
+  bananaPlant: 2.5,
+  pineTree: 2.7,
+  thorns: 1.7,
+};
+
 function renderTower(ctx, tower, x, y, time) {
   const size = getTowerVisualSize(tower);
   const flashAmount = tower.attackFlash / ATTACK_FLASH_DURATION;
@@ -2551,6 +2572,21 @@ function renderTower(ctx, tower, x, y, time) {
   if (MAP_OPEN_FIELD) {
     applyWalkingLegs(ctx, x, y, size, getTowerLegCount(tower.type), tower.walkPhase, shadeColor(tower.stats.color, -32));
   }
+
+  // Thorns (consumable, no upgrade path, no per-frame animation of its
+  // own) always uses its sprite. Every other sprite-eligible tower only
+  // does at upgradesPurchased === 0 — the one state where its static art
+  // is actually accurate (see TOWER_SPRITE_SCALE's own comment above).
+  // The attack-flash "pulse slightly bigger" cue every procedural tower
+  // body already does is replicated here by scaling the sprite's own
+  // draw size the same way, so that cue isn't lost just because a
+  // tower's art happens to come from an image instead of canvas calls.
+  const spriteScale = TOWER_SPRITE_SCALE[tower.type];
+  if (spriteScale && (tower.type === 'thorns' || tower.upgradesPurchased === 0)) {
+    const spriteSize = size * spriteScale * (1 + flashAmount * 0.15);
+    if (drawCenteredSprite(ctx, `tower-${tower.type}`, x, y, spriteSize)) return;
+  }
+
   if (tower.type === 'sunflower') {
     drawSunflower(ctx, x, y, size, tower.stats.color, tower.glow, time, flashAmount);
   } else if (tower.type === 'rose') {

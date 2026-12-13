@@ -1,0 +1,10 @@
+<svg viewBox="-16.2 -16.2 32.4 32.4" xmlns="http://www.w3.org/2000/svg">
+  <!-- Mushroom tower (base tier) -->
+  <path d="M -3.96 16.2 Q -4.68 6.48 -2.88 0 L 2.88 0 Q 4.68 6.48 3.96 16.2 Z" fill="#fff8e1" stroke="#d7ccc8" stroke-width="0.5" />
+  <path d="M -13.5 0 A 13.5 9.9 0 0 1 13.5 0 Z" fill="#a1887f" />
+  <path d="M -13.5 0 A 13.5 2.52 0 0 0 13.5 0 Z" fill="#7e6a60" />
+  <circle cx="-6.3" cy="-5.04" r="1.62" fill="#fff8e1" />
+  <circle cx="2.16" cy="-7.56" r="1.62" fill="#fff8e1" />
+  <circle cx="7.56" cy="-3.24" r="1.62" fill="#fff8e1" />
+  <circle cx="-0.9" cy="-2.16" r="1.62" fill="#fff8e1" />
+</svg>

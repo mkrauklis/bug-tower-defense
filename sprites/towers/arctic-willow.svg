@@ -1,0 +1,18 @@
+<svg viewBox="-30 -30 60 60" xmlns="http://www.w3.org/2000/svg">
+  <!-- Arctic Willow tower (base tier) -->
+  <rect x="-1.4" y="0" width="2.8" height="22" fill="#6d4c35" stroke="#4e3524" stroke-width="0.5" />
+  <ellipse cx="-6" cy="11" rx="5.2" ry="2.2" transform="rotate(-28.6 -6 11)" fill="#4a7c3a" />
+  <ellipse cx="6" cy="15.4" rx="5.2" ry="2.2" transform="rotate(28.6 6 15.4)" fill="#4a7c3a" />
+
+  <ellipse cx="0" cy="-15" rx="5.5" ry="15" fill="#eef3f6" />
+  <circle cx="-3.52" cy="-3.7" r="1" fill="#c2185b" />
+  <circle cx="3.52" cy="-6.2" r="1" fill="#c2185b" />
+  <circle cx="-3.52" cy="-8.8" r="1" fill="#c2185b" />
+  <circle cx="3.52" cy="-11.3" r="1" fill="#c2185b" />
+  <circle cx="-3.52" cy="-13.9" r="1" fill="#c2185b" />
+  <circle cx="3.52" cy="-16.4" r="1" fill="#c2185b" />
+  <circle cx="-3.52" cy="-19.0" r="1" fill="#c2185b" />
+  <circle cx="3.52" cy="-21.5" r="1" fill="#c2185b" />
+  <circle cx="-3.52" cy="-24.1" r="1" fill="#c2185b" />
+  <circle cx="3.52" cy="-26.6" r="1" fill="#c2185b" />
+</svg>
