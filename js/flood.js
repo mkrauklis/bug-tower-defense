@@ -394,24 +394,107 @@ function renderFloodStreambed(ctx) {
   }
 }
 
-// Drawn as overlapping soft-edged circles rather than flat grid squares --
-// cheap, and it lets adjacent wet cells blend into a continuous-looking
-// channel through ordinary alpha compositing instead of reading as a
-// blocky grid.
+// Depth tiers, shallowest to deepest -- each tier's own color, reached
+// once a cell's fill fraction clears `min`.
+const FLOOD_DEPTH_TIERS = [
+  { min: 0, color: '68, 158, 196' },
+  { min: 0.35, color: '46, 128, 180' },
+  { min: 0.7, color: '28, 96, 158' },
+];
+
+// Direct follow-up request ("make water behave like actual water
+// physics... IS IT THAT HARD"): the simulation itself was already a real
+// heightmap flow model (see this file's own header comment) well before
+// this change, but the render was still the earlier, much simpler "one
+// overlapping circle per cell, alpha scaled by that cell's own level"
+// pass. Painting translucent circles individually like that makes every
+// cell its own alpha-compositing event -- wherever two neighbors'
+// circles overlap the paint goes darker, and the gap between circle
+// centers stays at a single layer's alpha, so any chain of wet cells
+// reads as a visible string of beads no matter how much the circles
+// overlap. This instead buckets cells into depth tiers (shallow to
+// deep), and for each tier accumulates every one of its cells' circles
+// into a SINGLE path, filled ONCE -- a path's own self-overlap paints as
+// one flat region under the nonzero winding rule, not a stack of
+// separately-composited layers, so a whole pond or stream segment reads
+// as one continuous body of water at that tier's own flat color. Tiers
+// are drawn shallow-to-deep so a deep pond's center still shows the
+// lighter shallow-water halo around its own rim, same as real water
+// looks lighter where it's thin. A slow shared alpha shimmer
+// (animationTime-driven) is this scene's cue that the surface is
+// actually moving, not a static painted shape. Leading-edge foam (a
+// bright rim on any wet cell bordering a much drier one -- the real
+// advancing waterline) gets the same single-path treatment, drawn last
+// so it reads crisp against the body beneath it.
+//
+// No ctx.filter blur, deliberately: an earlier version of this function
+// also ran a ctx.filter = 'blur()' pass over each tier to soften its
+// edges further, but a canvas blur filter re-samples the whole filled
+// region (which can cover a large fraction of the map once the flood
+// spreads) EVERY frame, and that turned out to cost enough to visibly
+// lag the game. The single-path-per-tier fill above is what actually
+// fixes the "string of beads" look (one flat-alpha union paint instead
+// of many separately-composited overlapping circles), so the blur was
+// only ever a soft-edge nicety on top of that, not load-bearing -- cut
+// outright rather than throttled, once it was the one thing changed
+// right before the game started lagging.
 function renderFlood(ctx) {
   ctx.save();
   renderFloodStreambed(ctx);
-  for (let row = 0; row < FLOOD_ROWS; row += 1) {
-    for (let col = 0; col < FLOOD_COLS; col += 1) {
-      const level = floodGrid[floodIndex(col, row)];
-      if (level <= 1) continue;
-      const { x, y } = floodCellCenter(col, row);
-      const alpha = Math.min(0.82, 0.16 + (level / FLOOD_CELL_MAX) * 0.66);
-      ctx.fillStyle = `rgba(42, 111, 174, ${alpha})`;
-      ctx.beginPath();
-      ctx.arc(x, y, FLOOD_CELL_SIZE * 0.68, 0, Math.PI * 2);
+
+  const radius = FLOOD_CELL_SIZE * 0.8;
+  const shimmer = Math.sin(animationTime * 1.6) * 0.07;
+  const leadingEdgeCells = [];
+
+  for (let t = 0; t < FLOOD_DEPTH_TIERS.length; t += 1) {
+    const tier = FLOOD_DEPTH_TIERS[t];
+    const nextMin = t + 1 < FLOOD_DEPTH_TIERS.length ? FLOOD_DEPTH_TIERS[t + 1].min : Infinity;
+    let hasAny = false;
+    ctx.beginPath();
+    for (let row = 0; row < FLOOD_ROWS; row += 1) {
+      for (let col = 0; col < FLOOD_COLS; col += 1) {
+        const level = floodGrid[floodIndex(col, row)];
+        if (level <= 1) continue;
+        const fill = level / FLOOD_CELL_MAX;
+        if (fill < tier.min) continue;
+        const { x, y } = floodCellCenter(col, row);
+        ctx.moveTo(x + radius, y);
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        hasAny = true;
+
+        // Only the deepest tier a cell belongs to needs to check for a
+        // leading edge -- checking at every tier would just re-add the
+        // same cell up to 3 times.
+        if (fill < nextMin) {
+          for (let i = 0; i < FLOOD_NEIGHBOR_OFFSETS.length; i += 1) {
+            const nCol = col + FLOOD_NEIGHBOR_OFFSETS[i].dc;
+            const nRow = row + FLOOD_NEIGHBOR_OFFSETS[i].dr;
+            if (!isValidFloodCell(nCol, nRow)) continue;
+            if (level - floodGrid[floodIndex(nCol, nRow)] > FLOOD_CELL_MAX * 0.12) {
+              leadingEdgeCells.push({ x, y });
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (hasAny) {
+      const alpha = Math.max(0.15, Math.min(0.95, 0.5 + t * 0.16 + shimmer));
+      ctx.fillStyle = `rgba(${tier.color}, ${alpha})`;
       ctx.fill();
     }
   }
+
+  if (leadingEdgeCells.length) {
+    ctx.beginPath();
+    leadingEdgeCells.forEach(({ x, y }) => {
+      ctx.moveTo(x + FLOOD_CELL_SIZE * 0.32, y);
+      ctx.arc(x, y, FLOOD_CELL_SIZE * 0.32, 0, Math.PI * 2);
+    });
+    const foamAlpha = Math.max(0.3, Math.min(0.75, 0.55 + shimmer * 1.5));
+    ctx.fillStyle = `rgba(225, 245, 250, ${foamAlpha})`;
+    ctx.fill();
+  }
+
   ctx.restore();
 }
