@@ -186,7 +186,7 @@ const GAME_MODES = {
     name: 'Sandbox',
     description:
       'No waves or rounds. Freely spawn any enemy type, no matter what you’ve defeated before, to test builds. ' +
-      'Unlimited money — place, upgrade, and sell towers freely.',
+      'Unlimited Shells — place, upgrade, and sell towers freely.',
     healthMultiplier: 1,
     speedMultiplier: 1,
     bountyMultiplier: 1,
@@ -2644,9 +2644,14 @@ function renderShopSection(ctx, x, width, startY) {
   ctx.textAlign = 'right';
   // Floored defensively rather than assumed-integer — `money` should
   // already be a whole number in practice (bounties round to the
-  // nearest dollar), but flooring here costs nothing and guards against
-  // any future source that isn't quite so tidy.
-  ctx.fillText(currentMode && currentMode.sandbox ? '∞' : `$${Math.floor(money)}`, x + width, y + 1);
+  // nearest Shell), but flooring here costs nothing and guards against
+  // any future source that isn't quite so tidy. Currency rename (direct
+  // request: "the new name for the currency in this game is shells") —
+  // the underlying `money` variable/field names are untouched (far too
+  // many call sites to safely rename for a display-only request), only
+  // the "$" glyph shown to the player changes, to 🐚, everywhere it was
+  // used as a currency prefix.
+  ctx.fillText(currentMode && currentMode.sandbox ? '∞' : `🐚${Math.floor(money)}`, x + width, y + 1);
   ctx.textAlign = 'left';
   y += 26;
 
@@ -2773,7 +2778,7 @@ function renderSelectedTowerSection(ctx, x, width, startY) {
         y,
         w: width,
         h: 28,
-        label: `Become ${prodigyOption.name} ($${prodigyOption.cost})`,
+        label: `Become ${prodigyOption.name} (🐚${prodigyOption.cost})`,
         state: affordableProdigy ? 'accent' : 'disabled',
         hovered: Boolean(hoverRegion) && hoverRegion.id === 'prodigy-upgrade',
       });
@@ -2787,7 +2792,7 @@ function renderSelectedTowerSection(ctx, x, width, startY) {
       y,
       w: width,
       h: 28,
-      label: `Sell (+$${refund})`,
+      label: `Sell (+🐚${refund})`,
       state: 'default',
       hovered: Boolean(hoverRegion) && hoverRegion.id === 'sell-tower',
     });
@@ -2944,7 +2949,7 @@ function renderUpgradePaths(ctx, x, width, startY) {
       ctx.font = '9px sans-serif';
       ctx.fillText(`${statusGlyph} ${upgrade.name}`, colX + 4, colY + 4);
       ctx.fillStyle = bought ? '#8bc34a' : textColor;
-      ctx.fillText(bought ? 'Owned' : `$${upgrade.cost}`, colX + 4, colY + 17);
+      ctx.fillText(bought ? 'Owned' : `🐚${upgrade.cost}`, colX + 4, colY + 17);
       ctx.restore();
 
       uiRegisterRegion(regionId, colX, colY, columnWidth, tierHeight, {
@@ -5917,25 +5922,25 @@ function getTooltipLines(region) {
       const { damage, range } = TOWER_TYPES[item.typeKey].baseStats;
       return [
         item.name,
-        `$${getShopItemCost(item)} — place on open ground`,
+        `🐚${getShopItemCost(item)} — place on open ground`,
         `One-time use: explodes after ${BOOMING_BANANAS_FUSE_SECONDS}s for ${damage} damage in a ${range}px radius.`,
       ];
     }
-    return [item.name, `$${getShopItemCost(item)} — place on open ground`];
+    return [item.name, `🐚${getShopItemCost(item)} — place on open ground`];
   }
 
   if (region.id === 'prodigy-upgrade') {
     const option = region.data;
     return [
       `Become ${option.name}`,
-      `$${option.cost} — replaces this tower in place with its ultimate form.`,
+      `🐚${option.cost} — replaces this tower in place with its ultimate form.`,
     ];
   }
 
   if (region.id.startsWith('upgrade:')) {
     const { upgrade, bought, isLockedOut } = region.data;
     ctx.font = '12px sans-serif';
-    const lines = [upgrade.name, bought ? 'Owned' : `$${upgrade.cost}`];
+    const lines = [upgrade.name, bought ? 'Owned' : `🐚${upgrade.cost}`];
     lines.push(...uiWrapText(ctx, upgrade.description, 220));
     if (isLockedOut) lines.push('Locked — a different path was chosen.');
     return lines;
@@ -5955,7 +5960,7 @@ function getTooltipLines(region) {
   }
 
   if (region.id === 'sell-tower') {
-    return [`Sell this tower for $${region.data.refund}`, `(${Math.round(SELL_REFUND_RATE * 100)}% of what was spent on it)`];
+    return [`Sell this tower for 🐚${region.data.refund}`, `(${Math.round(SELL_REFUND_RATE * 100)}% of what was spent on it)`];
   }
 
   if (region.id === 'menu-return') return ['Back to the main menu.'];
@@ -5972,13 +5977,17 @@ function getTooltipLines(region) {
     return [map.name, map.builtin ? 'Built-in map' : 'Custom map'];
   }
 
-  if (region.id === 'start:play') return ['Pick a map, then start playing.'];
-  if (region.id === 'start:archery') return ['Play Sandbox on the Archery Range.', 'Unlimited money, no health loss.'];
-  if (region.id === 'start:adventure') return ['Browse the special event stages.'];
+  // Single-map pivot (direct request): these 3 buttons used to open a
+  // map carousel / event-select screen — now unreachable (see
+  // activateRegion()'s own comment) — and instead launch straight into a
+  // Sand Castle run, same as 'start:archery' already did for Sandbox.
+  if (region.id === 'start:play') return ['Defend the Sand Castle on Medium.'];
+  if (region.id === 'start:archery') return ['Play Sandbox on the Archery Range.', 'Unlimited Shells, no health loss.'];
+  if (region.id === 'start:adventure') return ['Defend the Sand Castle in Adventure mode.'];
   if (region.id === 'eventselect:hollow') return ['A single run to round 50 — The Hollow Crow awaits.'];
   if (region.id === 'eventselect:blizzard') return ['A single run to round 50 — the Woolly Mammoth awaits.'];
   if (region.id === 'eventselect:menu') return ['Back to town.'];
-  if (region.id === 'start:worldMap') return ['Open the World Map.', 'Pick a biome, then start a run.'];
+  if (region.id === 'start:worldMap') return ['Defend the Sand Castle on Medium.'];
   if (region.id === 'worldmap:back') return ['Back to town.'];
   if (region.id === 'worldmap:events') return ['Browse the special event stages.', 'Featured now: The Blizzard Event.'];
   if (region.id.startsWith('worldmap:play:')) {
