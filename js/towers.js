@@ -1064,10 +1064,17 @@ function renderTower(ctx, tower, x, y, time) {
   const tierSize = CRAB_TIER_VISUAL_SIZE[tower.upgradesPurchased] * (1 + flashAmount * 0.15);
   const spriteDrawn = drawCenteredSpriteNatural(ctx, getCrabSpriteKey(tower), x, y, tierSize, true);
   if (!spriteDrawn) {
-    ctx.fillStyle = tower.stats.color;
-    ctx.beginPath();
-    ctx.arc(x, y, tierSize / 2, 0, Math.PI * 2);
-    ctx.fill();
+    // Direct bug report: "why do the crabs just look like ball" -- this is
+    // Brawler/Barnacle Path (chosenPath 1/2), whose own reference sheets
+    // never became readable as files this session (same root cause as the
+    // Sand Castle map's placeholder art, map.js), so getCrabSpriteKey()
+    // above resolves to a sprite key with nothing in SPRITE_MANIFEST and
+    // drawCenteredSpriteNatural returns false. A flat circle read as "a
+    // ball", not "a crab", so this draws a small procedural crab body
+    // instead -- same "ship something real now, swap in real art later"
+    // spirit as drawCrabClaw's own swing overlay just below, not an
+    // attempt at matching either path's real, still-missing art.
+    drawFallbackCrabBody(ctx, x, y, tierSize, tower.stats.color);
   }
 
   // Claw-swing attack animation (direct follow-up: "make them swing their
@@ -1083,6 +1090,69 @@ function renderTower(ctx, tower, x, y, time) {
   // of it.
   const swing = Math.sin(flashAmount * Math.PI);
   drawCrabClaw(ctx, x, y, tierSize, tower.stats.color, tower.attackAngle, swing);
+}
+
+// Procedural stand-in body for whichever Crab path has no real sprite yet
+// (see renderTower's own fallback branch above for why) -- an oval shell,
+// 3 pairs of jointed legs splayed to the sides, and 2 eye stalks on top,
+// all in the tower's own path color, so it reads as "a crab" at a glance
+// instead of a flat ball. Not an attempt to match the missing reference
+// art's actual design (brawler's big claws / barnacle's crust), just
+// enough shape language to stop reading as a plain circle.
+function drawFallbackCrabBody(ctx, x, y, size, color) {
+  const shellRx = size * 0.5;
+  const shellRy = size * 0.38;
+  const legColor = shadeColor(color, -25);
+
+  ctx.save();
+  ctx.strokeStyle = legColor;
+  ctx.lineWidth = Math.max(1.5, size * 0.07);
+  ctx.lineCap = 'round';
+  [-1, 1].forEach((side) => {
+    [-0.75, 0, 0.75].forEach((spread) => {
+      const hipX = x + side * shellRx * 0.75;
+      const hipY = y + spread * shellRy * 0.6;
+      const footX = hipX + side * size * 0.32;
+      const footY = hipY + spread * size * 0.18 + size * 0.08;
+      const kneeX = hipX + side * size * 0.18;
+      const kneeY = hipY + spread * size * 0.08 - size * 0.05;
+      ctx.beginPath();
+      ctx.moveTo(hipX, hipY);
+      ctx.lineTo(kneeX, kneeY);
+      ctx.lineTo(footX, footY);
+      ctx.stroke();
+    });
+  });
+  ctx.restore();
+
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.strokeStyle = legColor;
+  ctx.lineWidth = Math.max(1, size * 0.04);
+  ctx.beginPath();
+  ctx.ellipse(x, y, shellRx, shellRy, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.strokeStyle = legColor;
+  ctx.fillStyle = '#1a1a1a';
+  ctx.lineWidth = Math.max(1.5, size * 0.06);
+  [-1, 1].forEach((side) => {
+    const baseX = x + side * shellRx * 0.35;
+    const baseY = y - shellRy * 0.7;
+    const tipX = baseX + side * size * 0.08;
+    const tipY = baseY - size * 0.16;
+    ctx.beginPath();
+    ctx.moveTo(baseX, baseY);
+    ctx.lineTo(tipX, tipY);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(tipX, tipY, size * 0.06, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
 }
 
 // See renderTower's own call site above for the animation-timing rationale.
