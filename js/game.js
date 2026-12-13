@@ -3490,7 +3490,16 @@ function renderTitleScreenScene(ctx, w, h, time) {
   ctx.fillStyle = '#1f5f86';
   ctx.fillRect(0, horizonY, w, beachBaseline - horizonY);
 
-  ctx.fillStyle = '#d9c192'; // same sand fill TERRAIN_THEMES.sandCastle's own path uses
+  // Direct follow-up request ("make the sand have the same texture in
+  // the main menu as the actual td"): the same real-photo tiled sand
+  // texture renderSandCastleBackground (map.js) uses for the actual
+  // gameplay terrain, not a separate flat fill -- falls back to that
+  // same flat color until the tile sprite has finished loading.
+  if (isSpriteReady('terrain-sand-castle-tile')) {
+    ctx.fillStyle = ctx.createPattern(spriteImages['terrain-sand-castle-tile'], 'repeat');
+  } else {
+    ctx.fillStyle = '#d9c192'; // same sand fill TERRAIN_THEMES.sandCastle's own path uses
+  }
   ctx.fillRect(0, beachBaseline, w, h - beachBaseline);
 
   // A wavy shoreline edge, one column at a time (chunky/pixel-stepped
