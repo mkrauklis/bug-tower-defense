@@ -8,10 +8,10 @@ const { loadGameContext, loadFullGameContext } = require('./support/loadGame');
 // each have there own building for example sandbox will just be archery
 // and the map will look like a archery map." Deliberately left OUT of
 // MAP_TYPE_ORDER (same "own-building-only" exclusion theHollowEvent/
-// theBlizzardEvent already use) — reachable only via the Town hub's own
-// Archery stand ('start:archery', see test/town-scene.test.js for that
-// building's own region/activation coverage), never the normal map-select
-// carousel or World Map.
+// theBlizzardEvent already use) — reachable only via the title screen's
+// own Sandbox button ('start:archery', see test/title-screen.test.js for
+// that button's own region/activation coverage), never the normal
+// map-select carousel or World Map.
 
 function makeNoopCtx() {
   return new Proxy(

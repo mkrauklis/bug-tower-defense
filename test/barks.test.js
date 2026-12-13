@@ -191,7 +191,7 @@ test('"start:barksShop" opens the shop, "barksshop:menu" returns to the main men
   assert.equal(game.getBarks(), 50);
 
   game.activateRegion({ id: 'barksshop:menu' });
-  assert.equal(game.getGameState(), 'menu');
+  assert.equal(game.getGameState(), 'titleScreen');
 });
 
 // --- Pesticide (Barks Shop item 1, piece 2 of this feature) --------------
@@ -545,7 +545,7 @@ test('renderUI and the Selected Tower panel show the Fertilizer buff line once a
   assert.ok(texts.some((t) => t === 'Fertilizer: +25% speed, 10 round(s) left'));
 });
 
-test('renderBarksShop and the main menu both draw without throwing, with and without any Barks/unlocks', () => {
+test('renderBarksShop and the title screen both draw without throwing, with and without any Barks/unlocks', () => {
   const game = loadFullGameContext();
   const ctx = new Proxy(
     {},
@@ -561,10 +561,10 @@ test('renderBarksShop and the main menu both draw without throwing, with and wit
     }
   );
 
-  assert.doesNotThrow(() => game.renderMenu(ctx));
+  assert.doesNotThrow(() => game.renderTitleScreen(ctx));
   game.setBarks(500);
   game.purchaseBarksItem('pesticide');
-  assert.doesNotThrow(() => game.renderMenu(ctx));
+  assert.doesNotThrow(() => game.renderTitleScreen(ctx));
 
   game.activateRegion({ id: 'start:barksShop' });
   assert.doesNotThrow(() => game.renderBarksShop(ctx));

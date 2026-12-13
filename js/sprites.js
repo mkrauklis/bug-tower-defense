@@ -31,17 +31,6 @@ function isSpriteReady(key) {
   return !!img && img.complete && img.naturalWidth > 0;
 }
 
-// Draws sprite `key` into a `width` x `height` box, horizontally centered
-// on `x` and bottom-anchored at `groundY` -- matches the (ctx, x, groundY)
-// convention every Town-building draw function already uses. Returns true
-// if it drew (sprite loaded), false if the caller should fall back to its
-// own procedural art.
-function drawGroundSprite(ctx, key, x, groundY, width, height) {
-  if (!isSpriteReady(key)) return false;
-  ctx.drawImage(spriteImages[key], x - width / 2, groundY - height, width, height);
-  return true;
-}
-
 // Draws sprite `key` into a `size` x `size` square box centered on
 // (x, y) -- for entities (towers, enemies) whose procedural draw
 // functions are centered on an (x, y) attack/body origin rather than
@@ -156,10 +145,7 @@ function drawAnimatedCenteredSprite(ctx, animationId, elapsed, x, y, size, pixel
   return drawCenteredSprite(ctx, frameKey, x, y, size, pixelArt);
 }
 
-// The Town hub's five building props (still standing, cosmetically
-// mismatched with the new crab/sand-castle theme pending its own future
-// redesign -- not yet done; tracked as a known follow-up, not silently
-// reworked here). Crab tower (new idea, user-supplied hand-drawn pixel
+// Crab tower (new idea, user-supplied hand-drawn pixel
 // art -- 5 PNGs cropped from the single reference sheet the user shared,
 // one per upgrade tier: tier 0 is the tiny tan base crab, tiers 1-4 the
 // same crab growing bigger and darker/more purple with each molt). There
@@ -176,11 +162,6 @@ function drawAnimatedCenteredSprite(ctx, animationId, elapsed, x, y, size, pixel
 // Molt Path's own tower-crab-0 -- see getCrabSpriteKey in towers.js --
 // so only tiers 1-4 need their own entries here).
 const SPRITE_MANIFEST = {
-  'town-shop-stall': 'sprites/town/shop-stall.svg',
-  'town-dock-boat': 'sprites/town/dock-boat.svg',
-  'town-guide': 'sprites/town/guide.svg',
-  'town-signpost': 'sprites/town/signpost.svg',
-  'town-archery-stand': 'sprites/town/archery-stand.svg',
   'tower-crab-0': 'sprites/towers/crab/tier-0.png',
   'tower-crab-1': 'sprites/towers/crab/tier-1.png',
   'tower-crab-2': 'sprites/towers/crab/tier-2.png',

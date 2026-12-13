@@ -142,16 +142,16 @@ function isWorldPoint(x, y) {
   return layoutMode === 'stacked' ? y < WORLD_HEIGHT : x < WORLD_WIDTH;
 }
 
-// 'titleScreen' (the new pixelated beach/sunset title card, see
+// 'titleScreen' (the pixelated beach/sunset title card, see
 // renderTitleScreen() below -- direct request: "make a new main menu
 // thats pixelated and is just a beach with waves... sand castle siege...
-// below it a play button"), 'menu' (the existing Town-hub building-select
-// screen, see renderMenu()), or 'playing' (the existing gameplay) — the
-// game now boots into the title screen, whose own Play button leads to
-// the Town hub exactly as before (gameState = 'menu'), so every existing
-// building/entry point there (Shop/Events/Guide/Signpost/Archery) is
-// untouched. Only starts simulating once a mode is actually chosen there
-// (see startGame() below). gameSpeed/lastTime/accumulator keep running
+// below it a play button") or 'playing' (the existing gameplay) — the
+// game boots into the title screen, whose own Play/Shop/Sandbox buttons
+// go straight into a run (see startGame() below) or the Barks Shop
+// screen. The old Town-hub building-select screen ('menu', renderMenu)
+// was removed outright per a direct follow-up request ("get rid of the
+// bug tower defense main menu"), not just made unreachable — see git
+// history for that code. gameSpeed/lastTime/accumulator keep running
 // regardless of state (see loop()), but update() is only ever called
 // while 'playing', so nothing advances while a menu screen is up.
 let gameState = 'titleScreen';
@@ -169,8 +169,9 @@ let currentMode = null;
 // both scrapped on direct request ("instead for gamemodes they each have
 // their own building... sandbox will just be archery... horde gamemode
 // will be removed"), relayed from the peer session. Sandbox now has its
-// own dedicated Town-hub building (drawTownArcheryStand/'start:archery')
-// that starts it directly on its own bespoke map (MAP_TYPES.archeryRange,
+// own dedicated entry point (the title screen's own Sandbox button,
+// region id 'start:archery') that starts it directly on its own bespoke
+// map (MAP_TYPES.archeryRange,
 // map.js) rather than being offered for any biome map; Horde Mode is gone
 // outright, and with it the only reason a mode picker existed at all —
 // medium is now the sole mode any biome map starts directly into (see
@@ -200,11 +201,12 @@ const GAME_MODES = {
   },
   // "Adventures" (direct request, relayed from the peer session): a
   // single, fixed special-event stage (The Hollow Event), not a mode a
-  // player picks for any map. Only reachable via its own dedicated
-  // main-menu button (see
-  // renderMenu()'s own 'start:adventure' entry and
-  // activateRegion()'s handler), which sets selectedMap to
-  // MAP_TYPES.theHollowEvent and starts this mode directly. Otherwise
+  // player picks for any map. Reached via 'hollowsplash:play' in
+  // activateRegion(), which sets selectedMap to MAP_TYPES.theHollowEvent
+  // and starts this mode directly -- though the only screen that used to
+  // lead there ('eventSelect') is itself currently unreachable, a
+  // separate, already-tracked pre-existing gap, not touched here.
+  // Otherwise
   // plays exactly like Medium (standard health/speed/bounty, real
   // economy, waits for "Next Round") — adventureRoundCap is the one
   // thing that makes it genuinely different: round 50 is this stage's
@@ -479,7 +481,6 @@ function recordDefeatedEnemy(enemyKey) {
   if (defeatedEnemyKeys.has(enemyKey)) return;
   defeatedEnemyKeys.add(enemyKey);
   saveDefeatedEnemyKeys();
-  menuTrophyEnemies = null; // invalidate — the main menu's trophy trail rebuilds next time it's shown
 }
 
 // Barks (new feature, relayed from the peer session): a second currency,
@@ -2293,7 +2294,6 @@ function render() {
   if (MENU_STATES.has(gameState)) {
     canvas.style.cursor = 'default';
     if (gameState === 'titleScreen') renderTitleScreen(ctx);
-    else if (gameState === 'menu') renderMenu(ctx);
     else if (gameState === 'mapSelect') renderMapSelect(ctx);
     else if (gameState === 'stageComplete') renderStageComplete(ctx);
     else if (gameState === 'eventSelect') renderEventSelect(ctx);
@@ -3233,8 +3233,10 @@ function renderBarksAbilitiesSection(ctx, x, width, startY) {
 // there used to be a "must have defeated this enemy in a real game first"
 // lock here (mirroring the upgrade-path tiers' locked-tile look), but that
 // was removed on direct request ("spawn in any enemy i want in sandbox no
-// matter what"). defeatedEnemyKeys itself is untouched — it still gates
-// the separate menu-backdrop trophy gallery, just not this palette.
+// matter what"). defeatedEnemyKeys itself is untouched — it used to also
+// gate the old main menu's trophy-trail backdrop (since removed along
+// with that whole screen — see git history), but nothing reads it for
+// that anymore; it's kept purely as persisted player-history state.
 const SANDBOX_TILE_SIZE = 44;
 const SANDBOX_TILE_GAP = 6;
 
@@ -3311,38 +3313,32 @@ function renderSandboxSpawnSection(ctx, x, width, startY) {
 }
 
 // The canvas-drawn menu screens — shown instead of the whole game+panel
-// while gameState is 'menu' | 'mapSelect' (see MENU_STATES below). Each
-// draws across the entire canvas (there's no world/panel split to respect
-// here, nothing's running yet) and reuses the same uiRegions/uiHitTest
-// hit-testing the in-game panel already relies on, so the click/hover
-// routing in the event listeners below just works for them too without a
-// separate input system.
+// while gameState is 'titleScreen' | 'mapSelect' | ... (see MENU_STATES
+// below). Each draws across the entire canvas (there's no world/panel
+// split to respect here, nothing's running yet) and reuses the same
+// uiRegions/uiHitTest hit-testing the in-game panel already relies on, so
+// the click/hover routing in the event listeners below just works for
+// them too without a separate input system.
 //
-// Flow: 'menu' (Play) → 'mapSelect' (pick a map) → startGame('medium').
-// There used to be an intermediate 'modeSelect' step here (pick a game
-// mode — Medium/Horde Mode/Sandbox — for the map just picked), removed on
-// direct request (relayed from the peer session) alongside Horde Mode's
-// removal and Sandbox's move to its own dedicated Town-hub building
-// (drawTownArcheryStand/'start:archery') — with Medium left as the only
-// mode a map can be played in, a picker offering exactly one option was
-// pure friction, so mapSelect now starts the run directly instead of
-// routing through it. 'gameOver' (see renderGameOver below) is also a
-// full-screen UI state with no world/panel split, so it shares this set
-// too despite the name — every input handler below just cares "is the
-// whole canvas UI right now," not specifically "is this a menu."
-// 'hollowSplash' (see renderHollowSplash below) joins this set too — the
-// Hollow Event's own title/cover screen, shown between clicking
-// "Adventures" on the main menu and the run itself actually starting.
-const MENU_STATES = new Set(['titleScreen', 'menu', 'mapSelect', 'gameOver', 'stageComplete', 'eventSelect', 'hollowSplash', 'blizzardSplash', 'barksShop', 'worldMap']);
+// Flow: 'titleScreen' (Play/Shop/Sandbox) → startGame() directly, or
+// 'barksShop'. The old Town-hub building-select screen ('menu') was
+// removed outright per a direct follow-up request -- see this file's own
+// gameState comment near the top and git history for that code.
+// 'mapSelect'/'worldMap'/'eventSelect' are separate, already-orphaned
+// screens from an earlier single-map pivot (nothing still routes a
+// player into them) -- a known, separately-tracked cleanup, not touched
+// here. 'gameOver' (see
+// renderGameOver below) is also a full-screen UI state with no
+// world/panel split, so it shares this set too despite the name — every
+// input handler below just cares "is the whole canvas UI right now," not
+// specifically "is this a menu." 'hollowSplash' (see renderHollowSplash
+// below) joins this set too — the Hollow Event's own title/cover screen,
+// shown between picking that event and the run itself actually starting.
+const MENU_STATES = new Set(['titleScreen', 'mapSelect', 'gameOver', 'stageComplete', 'eventSelect', 'hollowSplash', 'blizzardSplash', 'barksShop', 'worldMap']);
 
-// `skipBackground` lets renderMenu() paint its own forest-trail backdrop
-// (see renderMenuBackdrop below) instead of the flat fill every other
-// screen that calls this (mapSelect) still gets.
-function drawMenuTitle(ctx, title, subtitle, skipBackground) {
-  if (!skipBackground) {
-    ctx.fillStyle = '#10131a';
-    ctx.fillRect(0, 0, logicalWidth, logicalHeight);
-  }
+function drawMenuTitle(ctx, title, subtitle) {
+  ctx.fillStyle = '#10131a';
+  ctx.fillRect(0, 0, logicalWidth, logicalHeight);
 
   ctx.fillStyle = '#f0f0f0';
   ctx.font = 'bold 30px sans-serif';
@@ -3364,262 +3360,24 @@ function drawMenuTooltip(ctx) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Main-menu "trophy trail": every distinct enemy type the player has ever
-// defeated (the same defeatedEnemyKeys set that used to also gate
-// Sandbox's spawn palette, before that lock was removed), walking a loop
-// along Deep Forest's real path, behind the menu
-// buttons — pure ambient decoration, not clickable, no gameplay effect.
-// Always Deep Forest specifically (not "whatever map was last played") so
-// the backdrop reads as a stable "forest" regardless of where the player's
-// last session happened to end.
-// ---------------------------------------------------------------------------
-
-// null means "needs rebuilding" — built lazily the next time the menu is
-// shown (see renderMenuBackdrop) rather than on every recordDefeatedEnemy
-// call, and invalidated (set back to null) there whenever the defeated set
-// actually grows.
-let menuTrophyEnemies = null;
-
 // Real-elapsed-time clock for the Hollow Event's own splash screen (see
-// renderHollowSplash below) — drives its glow pulses/drifting embers,
+// renderHollowSplash below) -- drives its glow pulses/drifting embers,
 // same "cosmetic, not deterministic simulation" role animationTime plays
 // for in-game rendering, just for a screen where nothing is actually
 // simulated. Advanced by loop() only while gameState is 'hollowSplash'.
 let hollowSplashTime = 0;
 
 // Same role as hollowSplashTime above, but for the Blizzard Event's own
-// splash screen (see renderBlizzardSplash below) — drives its own glow
+// splash screen (see renderBlizzardSplash below) -- drives its own glow
 // pulses/drifting snow. Advanced by loop() only while gameState is
 // 'blizzardSplash'.
 let blizzardSplashTime = 0;
 
-// Same real-elapsed-time role as hollowSplashTime above, but for the main
-// menu itself — drives the pulsing glow on the "Events" button's own
-// fancy title treatment (see renderMenu). Advanced by loop() only while
-// gameState is 'menu', alongside updateMenuTrophyEnemies().
-let menuGlowTime = 0;
-
-// Same real-elapsed-time role as hollowSplashTime/menuGlowTime above, but
-// for the new title screen (see renderTitleScreen below) — drives its
-// waves washing up and receding. Advanced by loop() only while gameState
-// is 'titleScreen'.
+// Same real-elapsed-time role as hollowSplashTime/blizzardSplashTime
+// above, but for the title screen (see renderTitleScreen below) --
+// drives its waves washing up and receding. Advanced by loop() only
+// while gameState is 'titleScreen'.
 let titleScreenTime = 0;
-
-// A defeated key could be from either map's roster — looked up against
-// both (boss keys are already terrain-prefixed, so only one ever matches)
-// rather than assuming it came from whichever map is currently active.
-// Returns null for a stale/unrecognized key (e.g. one saved under an
-// older version of a roster) so the trail just skips it, rather than
-// crashing on a lookup that comes up empty.
-function resolveDefeatedEnemyVisual(key) {
-  for (const terrain of Object.keys(MAP_ROSTERS)) {
-    const roster = MAP_ROSTERS[terrain];
-    const bossPrefix = `${terrain}-boss-tier-`;
-    if (key.startsWith(bossPrefix)) {
-      const boss = roster.bossTypes[Number(key.slice(bossPrefix.length))];
-      if (boss) return { color: boss.color, radius: boss.radius, isBoss: true };
-    } else if (roster.enemyTypes[key]) {
-      const type = roster.enemyTypes[key];
-      return { color: type.color, radius: type.radius, isBoss: false };
-    }
-  }
-  return null;
-}
-
-// Places a point `t` (0..1) of the way along a waypoint path by arc
-// length, returning both the point and the waypoint index just behind it
-// — used to spread trophies out along the path instead of bunching them
-// all at the start.
-function getPointAtPathFraction(waypoints, t) {
-  const segmentLengths = [];
-  let total = 0;
-  for (let i = 0; i < waypoints.length - 1; i += 1) {
-    const length = Math.hypot(waypoints[i + 1].x - waypoints[i].x, waypoints[i + 1].y - waypoints[i].y);
-    segmentLengths.push(length);
-    total += length;
-  }
-
-  let target = t * total;
-  for (let i = 0; i < segmentLengths.length; i += 1) {
-    if (target <= segmentLengths[i] || i === segmentLengths.length - 1) {
-      const a = waypoints[i];
-      const b = waypoints[i + 1];
-      const frac = segmentLengths[i] === 0 ? 0 : Math.min(1, target / segmentLengths[i]);
-      return { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac, waypointIndex: i };
-    }
-    target -= segmentLengths[i];
-  }
-  return { x: waypoints[0].x, y: waypoints[0].y, waypointIndex: 0 };
-}
-
-function buildMenuTrophyEnemies() {
-  const keys = [...defeatedEnemyKeys];
-  const waypoints = MAP_TYPES.deepForest.paths[0]; // the menu backdrop is always Deep Forest's one path
-
-  menuTrophyEnemies = keys
-    .map((key, i) => {
-      const visual = resolveDefeatedEnemyVisual(key);
-      if (!visual) return null;
-      const start = getPointAtPathFraction(waypoints, i / keys.length);
-      return {
-        enemyKey: key,
-        color: visual.color,
-        radius: visual.radius,
-        isBoss: visual.isBoss,
-        x: start.x,
-        y: start.y,
-        waypointIndex: start.waypointIndex,
-        heading: 0,
-        speed: BASE_SPEED * 0.45, // a relaxed amble, not combat pace
-      };
-    })
-    .filter(Boolean);
-}
-
-// Walks each trophy forward along Deep Forest's path, looping back to the
-// start instead of despawning at the end — "walking... on a loop," purely
-// cosmetic. Driven by real elapsed time from loop() (see its own call
-// site), not the fixed-step accumulator update() uses, since nothing here
-// needs deterministic simulation.
-function updateMenuTrophyEnemies(deltaSeconds) {
-  const waypoints = MAP_TYPES.deepForest.paths[0];
-  menuTrophyEnemies.forEach((enemy) => {
-    let remaining = enemy.speed * deltaSeconds;
-    while (remaining > 0) {
-      const target = waypoints[enemy.waypointIndex + 1];
-      if (!target) {
-        enemy.waypointIndex = 0;
-        enemy.x = waypoints[0].x;
-        enemy.y = waypoints[0].y;
-        break;
-      }
-      const dx = target.x - enemy.x;
-      const dy = target.y - enemy.y;
-      const dist = Math.hypot(dx, dy);
-      enemy.heading = Math.atan2(dy, dx);
-      if (dist <= remaining) {
-        enemy.x = target.x;
-        enemy.y = target.y;
-        enemy.waypointIndex += 1;
-        remaining -= dist;
-      } else {
-        enemy.x += (dx / dist) * remaining;
-        enemy.y += (dy / dist) * remaining;
-        remaining = 0;
-      }
-    }
-  });
-}
-
-// Deep Forest's real terrain/path/decor rendering, scaled to cover the
-// whole menu canvas (not just the WORLD_WIDTH x WORLD_HEIGHT corner a 1:1
-// draw would leave), with the trophy trail walking it and a darkening
-// overlay on top so the menu buttons/text on top of this stay clearly
-// readable regardless of how busy the forest scene underneath gets.
-function renderMenuBackdrop(ctx) {
-  const map = MAP_TYPES.deepForest;
-  const theme = TERRAIN_THEMES.forest;
-  const scale = Math.max(logicalWidth / MAP_WORLD_WIDTH, logicalHeight / MAP_WORLD_HEIGHT);
-  const offsetX = (logicalWidth - MAP_WORLD_WIDTH * scale) / 2;
-  const offsetY = (logicalHeight - MAP_WORLD_HEIGHT * scale) / 2;
-
-  if (!menuTrophyEnemies) buildMenuTrophyEnemies();
-
-  ctx.save();
-  ctx.translate(offsetX, offsetY);
-  ctx.scale(scale, scale);
-
-  ctx.fillStyle = theme.background;
-  ctx.fillRect(0, 0, MAP_WORLD_WIDTH, MAP_WORLD_HEIGHT);
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = map.pathColors.outline;
-  ctx.lineWidth = map.pathWidth + 10;
-  strokeMapPath(ctx, map.paths[0]); // Deep Forest only ever has the one path
-  ctx.strokeStyle = map.pathColors.fill;
-  ctx.lineWidth = map.pathWidth;
-  strokeMapPath(ctx, map.paths[0]);
-  theme.renderDecor(ctx, map.decor);
-
-  menuTrophyEnemies.forEach((enemy) => {
-    const facingOffset = enemy.isBoss
-      ? (BOSS_FACING_OFFSET[enemy.enemyKey] ?? 0)
-      : (ENEMY_FACING_OFFSET[enemy.enemyKey] ?? 0);
-    ctx.save();
-    ctx.translate(enemy.x, enemy.y);
-    ctx.rotate(enemy.heading + facingOffset);
-    ctx.translate(-enemy.x, -enemy.y);
-    drawEnemyShape(ctx, enemy);
-    ctx.restore();
-  });
-
-  ctx.restore();
-
-  ctx.fillStyle = 'rgba(8, 10, 14, 0.6)';
-  ctx.fillRect(0, 0, logicalWidth, logicalHeight);
-}
-
-// ---------------------------------------------------------------------------
-// Town hub scene (gameState === 'menu', direct follow-up request relayed
-// from the peer session): replaces the old plain 3-button main-menu list
-// with a small visual town — a shop stall, a dock with a boat, a wandering
-// Guide NPC, and a signpost — standing in for "Barks Shop"/"Events"/"Play"
-// respectively, plus a brand-new "World Map" entry point via the Guide.
-//
-// Every region id that already existed ('start:play', 'start:adventure',
-// 'start:barksShop') is UNCHANGED here — only the on-screen trigger moved
-// from a button to a town prop. This is the exact same convention the
-// earlier "Adventures" -> "Events" rename already established (see that
-// button's own old comment, preserved in git history): activateRegion()'s
-// handlers, getTooltipLines()'s tooltip text, and every existing test that
-// calls activateRegion({id: 'start:...'}) directly all needed zero changes
-// for this rework. The one new id is 'start:worldMap', for the Guide.
-// 'start:archery' (the Archery stand, drawTownArcheryStand above) was
-// added later still, when Sandbox moved out of the mode picker and into
-// its own dedicated building — see GAME_MODES's own comment for that.
-//
-// Used to also offer a Map Editor option here — removed per an earlier
-// direct request, along with its whole UI/input flow and the JSON
-// export/import + localStorage custom-map persistence that went with it
-// (see git history for that code); unrelated to this rework.
-// ---------------------------------------------------------------------------
-
-// null means "needs rebuilding" — same lazy-build-and-invalidate convention
-// menuTrophyEnemies above uses, just for the town backdrop's own decorative
-// bush scatter. Built once in fractional (0..1) coordinates (the same
-// technique buildHollowSplashScatter below uses) since logicalWidth/
-// logicalHeight vary with layoutMode, not a fixed map world size.
-let townBushScatter = null;
-
-function getTownBushScatter() {
-  if (!townBushScatter) townBushScatter = buildHollowSplashScatter(9, 71.4, 29.8, 53.6);
-  return townBushScatter;
-}
-
-// A simple chunky bush blob — background texture only, never clickable.
-// Winter follow-up (direct request, relayed from the peer session):
-// snow-covered now, same pale tones as the ground/falling-snow palette,
-// in place of the old plain green — with its own thin outline (the
-// ground itself has none) so a snow-capped bush still reads as a
-// distinct shape against the equally-pale snow ground behind it.
-function drawTownBush(ctx, x, y, radius) {
-  const snowColor = '#eef4f8';
-  ctx.fillStyle = snowColor;
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = shadeColor(snowColor, -10);
-  ctx.beginPath();
-  ctx.arc(x - radius * 0.3, y + radius * 0.15, radius * 0.7, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = shadeColor(snowColor, -22);
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.stroke();
-  applyBlobShading(ctx, x, y, radius);
-}
 
 // Sunset sky bands, top (dusk purple) to horizon (warm orange) — direct
 // follow-up request (with a reference screenshot): a front-on town scene
@@ -3632,467 +3390,17 @@ function drawTownBush(ctx, x, y, radius) {
 // the game's existing art convention better than a smooth gradient would.
 const TOWN_SKY_BANDS = ['#2b2250', '#4a2f5e', '#7a3f5e', '#c1505a', '#e8793f', '#ffb15c'];
 
-function drawTownSky(ctx, groundY) {
-  const bandHeight = groundY / TOWN_SKY_BANDS.length;
-  TOWN_SKY_BANDS.forEach((color, i) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(0, i * bandHeight, logicalWidth, bandHeight + 1); // +1 to paper over band seams
-  });
-}
-
-// Low sunset sun, half-tucked behind the horizon — same layered-translucent-
-// ring halo technique drawHollowSplashMoon uses, for the same "no gradient
-// dependency" reason noted on TOWN_SKY_BANDS above.
-function drawTownSun(ctx, x, y, radius) {
-  for (let i = 3; i >= 1; i -= 1) {
-    ctx.beginPath();
-    ctx.arc(x, y, radius * (1 + i * 0.4), 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 196, 120, ${0.06 * i})`;
-    ctx.fill();
-  }
-  ctx.fillStyle = '#ffdf8a';
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-// A simple flattened hill silhouette straddling the horizon — pure
-// background depth, never clickable.
-function drawTownHill(ctx, x, y, width, height, color) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.ellipse(x, y, width / 2, height / 2, 0, Math.PI, 0);
-  ctx.closePath();
-  ctx.fill();
-}
-
-// A new, original backdrop (deliberately NOT drawForestCabin/map.js terrain
-// reuse — Deep Forest's own cabin decor already renders behind renderMenu
-// today via renderMenuBackdrop below being called from the old menu too, so
-// reusing it verbatim for the new Shop building would read as an odd visual
-// duplicate). A front-on sunset-town composition — sky, a sun low on the
-// horizon, distant hill silhouettes, then packed-dirt ground with a simple
-// path — matching the game's existing chunky/flat-shape convention rather
-// than inventing a new art style.
-function renderTownBackdrop(ctx) {
-  const groundY = logicalHeight * 0.34;
-
-  drawTownSky(ctx, groundY);
-  drawTownSun(ctx, logicalWidth * 0.5, groundY * 0.82, logicalWidth * 0.07);
-
-  drawTownHill(ctx, logicalWidth * 0.18, groundY + 6, logicalWidth * 0.46, 70, '#3a2440');
-  drawTownHill(ctx, logicalWidth * 0.82, groundY + 6, logicalWidth * 0.5, 80, '#44263c');
-  drawTownHill(ctx, logicalWidth * 0.5, groundY + 10, logicalWidth * 0.6, 56, '#512c38');
-
-  // Winter follow-up (direct request, relayed from the peer session):
-  // ground changed from grass to snow — pale white/blue rather than the
-  // old warm-olive green. Everything else in the backdrop (hills, dirt
-  // path, bushes) is left as-is; flagged back as a judgment call since a
-  // full winter re-theme would also touch those.
-  ctx.fillStyle = '#e4edf3';
-  ctx.fillRect(0, groundY, logicalWidth, logicalHeight - groundY);
-
-  // Packed-dirt path fanning out from a shared hub toward each prop.
-  const hubX = logicalWidth / 2;
-  const hubY = logicalHeight * 0.92;
-  ctx.strokeStyle = '#6b5636';
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = 34;
-  [
-    [logicalWidth * 0.5, groundY + 10],
-    [logicalWidth * 0.24, logicalHeight * 0.84],
-    [logicalWidth * 0.76, logicalHeight * 0.86],
-  ].forEach(([px, py]) => {
-    ctx.beginPath();
-    ctx.moveTo(hubX, hubY);
-    ctx.lineTo(px, py);
-    ctx.stroke();
-  });
-
-  getTownBushScatter().forEach((p) => {
-    const bx = p.xFrac * logicalWidth;
-    const by = groundY + p.yFrac * (logicalHeight - groundY) * 0.55;
-    drawTownBush(ctx, bx, by, 16 + (p.phase % 1) * 10);
-  });
-
-  // Snowing effect (direct follow-up request): reuses the Blizzard Event's
-  // own falling-snow drawer (drawBlizzardSplashSnow, built for its splash
-  // screen) over the whole Town scene rather than a new one-off — same
-  // "simple falling flakes" look the request asked for, for free. Drawn
-  // last, same ordering the Blizzard splash itself uses (snow over the sky/
-  // hills/ground, but under the buildings/Guide/UI drawn after this call).
-  drawBlizzardSplashSnow(ctx, logicalWidth, logicalHeight, menuGlowTime);
-}
-
-// Shared hover-highlight ring drawn behind a prop's footprint — same visual
-// language as uiButtonBevel's hover glow on real buttons, just a plain
-// rounded-rect outline since town props aren't button-shaped.
-function drawTownHoverGlow(ctx, x, y, w, h, color) {
-  uiRoundRect(ctx, x - 10, y - 10, w + 20, h + 20, 14);
-  ctx.shadowColor = `${color}90`;
-  ctx.shadowBlur = 18;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-}
-
-function drawTownPropLabel(ctx, x, y, label) {
-  ctx.fillStyle = '#f0f0f0';
-  ctx.font = 'bold 13px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  ctx.fillText(label, x, y);
-}
-
-// Shop stall ('start:barksShop', unchanged id): a striped-awning market
-// stall standing in for the old "Barks Shop" button.
-function drawTownShopStall(ctx, x, groundY) {
-  if (drawGroundSprite(ctx, 'town-shop-stall', x, groundY, 190, 134)) return;
-
-  const width = 170;
-  const counterHeight = 66;
-  const counterY = groundY - counterHeight;
-
-  ctx.fillStyle = '#6b4a2b';
-  ctx.fillRect(x - width / 2, counterY, width, counterHeight);
-  applyBlobShading(ctx, x, counterY + counterHeight / 2, width / 2.1);
-  ctx.fillStyle = '#8a6239';
-  ctx.fillRect(x - width / 2 - 8, counterY, width + 16, 12);
-
-  const awningY = counterY - 34;
-  const stripeCount = 5;
-  const stripeW = (width + 24) / stripeCount;
-  for (let i = 0; i < stripeCount; i += 1) {
-    ctx.fillStyle = i % 2 === 0 ? '#c0392b' : '#e8d9b0';
-    ctx.beginPath();
-    ctx.moveTo(x - width / 2 - 12 + i * stripeW, awningY + 22);
-    ctx.lineTo(x - width / 2 - 12 + (i + 1) * stripeW, awningY + 22);
-    ctx.lineTo(x - width / 2 - 12 + (i + 0.5) * stripeW, awningY);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.fillStyle = '#4a3420';
-  ctx.fillRect(x - width / 2 - 12, awningY + 16, width + 24, 9);
-
-  // Christmas string lights (winter follow-up, direct request, relayed
-  // from the peer session): small colored bulbs draped along the
-  // awning's own trim bar, hung as one gently sagging wire — exact
-  // quadratic-bezier midpoint math (not an approximation) so each bulb
-  // actually sits on the wire it's drawn over, same "measure, don't
-  // guess" rigor the rest of this file already follows elsewhere.
-  const lightsLeftX = x - width / 2 - 12;
-  const lightsRightX = x + width / 2 + 12;
-  const lightsY = awningY + 16 + 9;
-  const lightsSag = 10;
-  ctx.strokeStyle = '#2a2a2a';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(lightsLeftX, lightsY);
-  ctx.quadraticCurveTo((lightsLeftX + lightsRightX) / 2, lightsY + lightsSag, lightsRightX, lightsY);
-  ctx.stroke();
-
-  const bulbColors = ['#ff5252', '#ffd54f', '#4fc3f7', '#69f0ae'];
-  const bulbCount = 9;
-  for (let i = 0; i < bulbCount; i += 1) {
-    const t = i / (bulbCount - 1);
-    const bx = lightsLeftX + (lightsRightX - lightsLeftX) * t; // exact on the curve — x(t) is linear for a bezier whose control point is the endpoints' own midpoint
-    const by = lightsY + 2 * lightsSag * t * (1 - t); // exact y(t) of that same quadratic bezier
-    const color = bulbColors[i % bulbColors.length];
-    ctx.fillStyle = `${color}55`;
-    ctx.beginPath();
-    ctx.arc(bx, by + 2, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(bx, by + 2, 3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // A little coin/leaf icon on the counter face, nodding to Barks as a
-  // currency without needing readable text at this scale.
-  ctx.fillStyle = '#ffd54f';
-  ctx.beginPath();
-  ctx.arc(x, counterY + counterHeight * 0.55, 13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = shadeColor('#ffd54f', -30);
-  ctx.lineWidth = 2;
-  ctx.stroke();
-}
-
-// Dock + boat ('start:adventure', unchanged id): the entry point into The
-// Hollow Event, standing in for the old fancy-styled "Events" button. The
-// boat's mast flag reuses that event's own fiery orange accent.
-function drawTownDockAndBoat(ctx, x, groundY, time) {
-  if (drawGroundSprite(ctx, 'town-dock-boat', x, groundY, 220, 150)) return;
-
-  const waterW = 260;
-  const waterH = 64;
-  const waterY = groundY - waterH * 0.4;
-
-  // Winter follow-up (direct request, relayed from the peer session): the
-  // dock's water now reads as frozen — an icy pale-blue/white fill in
-  // place of the old liquid dark blue, with a few straight, jagged crack
-  // lines standing in for the old circular ripple arcs (ripples read as
-  // liquid motion; cracks read as solid ice).
-  ctx.fillStyle = '#cfe8ef';
-  ctx.beginPath();
-  ctx.ellipse(x, waterY, waterW / 2, waterH / 2, 0, 0, Math.PI * 2);
-  ctx.fill();
-  applyBlobShading(ctx, x, waterY, waterW / 2.4);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-  ctx.lineWidth = 1.5;
-  [
-    [-0.3, -0.1, -0.08, 0.3, 0.12, 0.05],
-    [0.05, -0.25, 0.18, 0.05, 0.08, 0.3],
-    [-0.1, 0.1, -0.25, 0.3, -0.02, -0.2],
-  ].forEach(([ax, ay, bx, by, cx2, cy2]) => {
-    ctx.beginPath();
-    ctx.moveTo(x + ax * waterW, waterY + ay * waterH);
-    ctx.lineTo(x + bx * waterW, waterY + by * waterH);
-    ctx.lineTo(x + cx2 * waterW, waterY + cy2 * waterH);
-    ctx.stroke();
-  });
-
-  ctx.fillStyle = '#6b4a2b';
-  ctx.fillRect(x - 70, waterY - waterH * 0.5 - 4, 140, 14);
-  for (let i = 0; i < 5; i += 1) {
-    ctx.strokeStyle = '#4a3420';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x - 70 + i * 28, waterY - waterH * 0.5 - 4);
-    ctx.lineTo(x - 70 + i * 28, waterY - waterH * 0.5 + 10);
-    ctx.stroke();
-  }
-
-  const bob = Math.sin(time * 1.4 + x * 0.02) * 3;
-  const boatY = waterY + 10 + bob;
-  ctx.fillStyle = '#8a5a2b';
-  ctx.beginPath();
-  ctx.moveTo(x - 50, boatY);
-  ctx.quadraticCurveTo(x, boatY + 26, x + 50, boatY);
-  ctx.quadraticCurveTo(x, boatY + 8, x - 50, boatY);
-  ctx.closePath();
-  ctx.fill();
-  applyBlobShading(ctx, x, boatY + 8, 44);
-
-  ctx.strokeStyle = '#3a2410';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(x, boatY);
-  ctx.lineTo(x, boatY - 52);
-  ctx.stroke();
-  ctx.fillStyle = '#ff6e14';
-  ctx.beginPath();
-  ctx.moveTo(x, boatY - 52);
-  ctx.lineTo(x + 24, boatY - 42);
-  ctx.lineTo(x, boatY - 34);
-  ctx.closePath();
-  ctx.fill();
-}
-
-// Safari hat perched above the Guide's sunflower head — size matches
-// drawSunflower's own `size` param so the hat scales with the wearer.
-function drawSafariHat(ctx, x, y, size) {
-  const color = '#c9a86a';
-  const crownW = size * 0.9;
-  const crownH = size * 0.45;
-  const brimW = size * 1.5;
-  const brimH = size * 0.3;
-
-  ctx.fillStyle = shadeColor(color, 8);
-  ctx.beginPath();
-  ctx.ellipse(x, y - crownH * 0.5, crownW / 2, crownH / 2, 0, Math.PI, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = shadeColor(color, -22);
-  ctx.fillRect(x - crownW / 2, y - 5, crownW, 7);
-  applyBlobShading(ctx, x, y - crownH * 0.5, crownW * 0.5);
-
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.ellipse(x, y, brimW / 2, brimH / 2, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = shadeColor(color, -28);
-  ctx.lineWidth = 2;
-  ctx.stroke();
-}
-
-// A simple winter scarf wrapped around the Guide's neck (where the stem
-// meets the head), plus one hanging tail — direct follow-up request,
-// relayed from the peer session. Reuses the shop stall awning's own
-// red/cream stripe colors so it reads as part of the same town palette.
-function drawTownScarf(ctx, x, y, size) {
-  const color = '#c0392b';
-  const stripe = '#e8d9b0';
-  const wrapY = y + size * 0.56; // the head/stem junction
-  const wrapRX = size * 0.5;
-  const wrapRY = size * 0.16;
-
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.ellipse(x, wrapY, wrapRX, wrapRY, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = stripe;
-  ctx.lineWidth = Math.max(1, size * 0.05);
-  ctx.beginPath();
-  ctx.ellipse(x, wrapY, wrapRX * 0.72, wrapRY * 0.72, 0, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // One hanging tail, draped down over the stem.
-  const tailX = x + wrapRX * 0.55;
-  const tailW = size * 0.22;
-  const tailLen = size * 0.6;
-  ctx.fillStyle = color;
-  ctx.fillRect(tailX - tailW / 2, wrapY, tailW, tailLen);
-  ctx.fillStyle = stripe;
-  ctx.fillRect(tailX - tailW / 2, wrapY + tailLen * 0.3, tailW, tailLen * 0.14);
-  ctx.fillRect(tailX - tailW / 2, wrapY + tailLen * 0.68, tailW, tailLen * 0.14);
-  applyBlobShading(ctx, x, wrapY, wrapRX * 0.9);
-}
-
-// Guide NPC ('start:worldMap', NEW id): a sunflower in a safari hat (now
-// also a scarf — direct follow-up request), the entry point into the new
-// World Map overlay (see renderWorldMap below).
-//
-// Hat-rigging follow-up request: the hat/scarf used to be drawn as a
-// separate call after drawSunflower() returned, positioned at a static
-// offset from the Guide's own (x, groundY) — so if the head ever swayed
-// (drawSunflower rotates its own stem+head around their shared base), the
-// hat would stay fixed in place while the head moved out from under it.
-// drawSunflower() now takes an optional trailing accessoryDraw(ctx, x, y,
-// size) callback, invoked from INSIDE its own sway transform right after
-// the head itself is drawn — so anything drawn there is effectively a
-// child of the head's own transform and moves with it for free, the same
-// "rigged to the head" treatment a 3D model would get from a bone
-// hierarchy. See drawSunflower() (towers.js) for the hook itself.
-// Crab-game replacement follow-up: the Guide's own fallback used to be
-// drawSunflower() with an accessory hook for its hat/scarf (towers.js) —
-// that function no longer exists now that Sunflower (and every other
-// tower besides Crab) is gone. Simple placeholder circle in the sprite's
-// place until the Town hub itself gets a proper sand-castle-themed
-// redesign (not yet done — see this session's own crab-game follow-up
-// notes); 'town-guide' still renders its real sprite whenever it's
-// loaded, same as before, this only changes the brief pre-load fallback.
-function drawTownGuide(ctx, x, groundY, time) {
-  if (drawGroundSprite(ctx, 'town-guide', x, groundY, 120, 150)) return;
-
-  const size = 46;
-  const headY = groundY - size * 1.3;
-  ctx.fillStyle = '#c87a4a';
-  ctx.beginPath();
-  ctx.arc(x, headY, size, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-// Signpost ('start:play', unchanged id): judgment call (flagged back to the
-// peer) — a small, deliberately secondary chalkboard sign rather than a
-// prominent new building, routing straight to the existing map-select
-// carousel exactly like the old "Play" button did. Sandbox has since moved
-// to its own dedicated building (drawTownArcheryStand below) and Horde
-// Mode is gone outright, so this now leads to every biome map's one
-// remaining mode (Medium) rather than a mode picker.
-function drawTownSignpost(ctx, x, groundY) {
-  if (drawGroundSprite(ctx, 'town-signpost', x, groundY, 90, 112)) return;
-
-  const postW = 10;
-  const postH = 56;
-  ctx.fillStyle = '#5a3f24';
-  ctx.fillRect(x - postW / 2, groundY - postH, postW, postH);
-
-  const boardW = 76;
-  const boardH = 44;
-  const boardY = groundY - postH - boardH + 12;
-  ctx.fillStyle = '#5a3f24';
-  ctx.fillRect(x - boardW / 2 - 4, boardY - 4, boardW + 8, boardH + 8);
-  ctx.fillStyle = '#202a22';
-  ctx.fillRect(x - boardW / 2, boardY, boardW, boardH);
-  applyBlobShading(ctx, x, boardY + boardH / 2, boardW * 0.55);
-
-  ctx.fillStyle = '#cfd8c8';
-  ctx.font = 'bold 11px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('All Maps', x, boardY + boardH / 2);
-}
-
-// Archery stand ('start:archery'): Sandbox's own dedicated building (see
-// renderMenu's own comment above for the request this came from) — a
-// simple wooden stand holding a straw target and a quiver of arrows,
-// distinct enough from both the signpost (a sign, not a structure) and
-// the Archery Range map's own in-game target (drawArcheryTarget, map.js)
-// that reusing art between them wasn't worth the coupling for a single
-// small Town prop.
-function drawTownArcheryStand(ctx, x, groundY) {
-  if (drawGroundSprite(ctx, 'town-archery-stand', x, groundY, 140, 120)) return;
-
-  const standW = 60;
-  const standH = 70;
-  const standY = groundY - standH;
-
-  // Two angled support legs, same technique as drawTownShopStall's own
-  // stall frame.
-  ctx.strokeStyle = '#5a3f24';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.moveTo(x - standW / 2, groundY);
-  ctx.lineTo(x - standW / 4, standY);
-  ctx.moveTo(x + standW / 2, groundY);
-  ctx.lineTo(x + standW / 4, standY);
-  ctx.stroke();
-
-  // Straw target face, the same 5-ring World-Archery coloring
-  // drawArcheryTarget (map.js) uses, just smaller and flattened into a
-  // single disc rather than a full 3D stand — this is a Town decoration,
-  // not the in-game goal.
-  const targetR = standW * 0.42;
-  const targetCx = x;
-  const targetCy = standY + targetR * 0.9;
-  ctx.fillStyle = '#d8c389';
-  ctx.beginPath();
-  ctx.ellipse(targetCx, targetCy, targetR, targetR * 0.92, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const ringColors = ['#f4f4f4', '#2a2a2a', '#2f7a9c', '#c23b2e', '#ffcc33'];
-  ringColors.forEach((color, i) => {
-    const ringR = targetR * (0.82 - i * 0.16);
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.ellipse(targetCx, targetCy, ringR, ringR * 0.92, 0, 0, Math.PI * 2);
-    ctx.fill();
-  });
-  applyBlobShading(ctx, targetCx, targetCy, targetR);
-
-  // A couple of arrows leaning against the stand's base, same thin-shaft
-  // + triangular-fletching motif drawArcheryTarget uses on its own spent
-  // arrows.
-  [-0.3, 0.1].forEach((offset) => {
-    const ax = x + offset * standW;
-    ctx.strokeStyle = '#7a5a1e';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(ax, groundY);
-    ctx.lineTo(ax + 6, groundY - standH * 0.55);
-    ctx.stroke();
-    ctx.fillStyle = '#c23b2e';
-    ctx.beginPath();
-    ctx.moveTo(ax + 6, groundY - standH * 0.55);
-    ctx.lineTo(ax + 2, groundY - standH * 0.47);
-    ctx.lineTo(ax + 10, groundY - standH * 0.47);
-    ctx.closePath();
-    ctx.fill();
-  });
-}
-
 // ---------------------------------------------------------------------------
-// Title screen (gameState === 'titleScreen', the game's new first screen --
+// Title screen (gameState === 'titleScreen', the game's first screen --
 // direct request: "make a new main menu thats pixelated and is just a
 // beach with waves washing up and going back and there should be a sunset
 // and it should say sand castle siege and below it should be a play
-// button"). Its own Play button leads into the existing Town hub
-// ('menu', see renderMenu below) completely unchanged -- every building
-// there (Shop/Events/Guide/Signpost/Archery) still works exactly as
-// before; this only adds a new cover screen in front of it.
+// button"). Its Play/Shop/Sandbox buttons ('start:play'/'start:barksShop'/
+// 'start:archery', same activateRegion() handlers the old Town hub's own
+// signpost/shop stall/archery stand used) now launch straight into a run
+// or the Barks Shop screen -- the Town hub itself ('menu', renderMenu)
+// was removed outright per a later direct follow-up request ("get rid of
+// the bug tower defense main menu"), not left as an intermediate screen.
 //
 // "Pixelated": the scene (sky/sun/sea/waves/sand/castle) is drawn at a
 // small fixed resolution onto an offscreen canvas, then blown up onto the
@@ -4124,8 +3432,9 @@ function getTitleScreenOffscreen() {
 }
 
 // A simple flat-shape sand castle silhouette -- same "chunky, no gradient"
-// convention as drawTownHill/drawTownSun above, just enough to read as
-// "the sand castle" at this tiny resolution rather than a generic blob.
+// convention as every other flat-shape draw function in this file, just
+// enough to read as "the sand castle" at this tiny resolution rather than
+// a generic blob.
 function drawTitleScreenCastle(ctx, x, baseY, scale) {
   const wallColor = '#c99a5b';
   const roofColor = '#9a4a3a';
@@ -4230,59 +3539,24 @@ function renderTitleScreen(ctx) {
   // sits well below both, and gives the button a plain, high-contrast
   // backdrop to read against).
   const buttonY = logicalHeight * 0.5;
-  const hovered = Boolean(hoverRegion) && hoverRegion.id === 'titlescreen:play';
-  uiDrawButton(ctx, { x: buttonX, y: buttonY, w: buttonWidth, h: buttonHeight, label: 'Play', state: 'accent', hovered });
-  uiRegisterRegion('titlescreen:play', buttonX, buttonY, buttonWidth, buttonHeight, {});
-}
-
-function renderMenu(ctx) {
-  uiBeginFrame();
-  renderTownBackdrop(ctx);
-  drawMenuTitle(ctx, 'Bug Tower Defense', 'Click a building to begin', true);
-
-  const groundY = logicalHeight * 0.86;
-  const shopX = logicalWidth * 0.24;
-  const boatX = logicalWidth * 0.76;
-  const guideX = logicalWidth * 0.5;
-  const signpostX = logicalWidth * 0.5 + 130;
-  const archeryX = logicalWidth * 0.5 - 130;
-
   const hovered = (id) => Boolean(hoverRegion) && hoverRegion.id === id;
+  uiDrawButton(ctx, { x: buttonX, y: buttonY, w: buttonWidth, h: buttonHeight, label: 'Play', state: 'accent', hovered: hovered('start:play') });
+  uiRegisterRegion('start:play', buttonX, buttonY, buttonWidth, buttonHeight, {});
 
-  // Shop stall
-  if (hovered('start:barksShop')) drawTownHoverGlow(ctx, shopX - 95, groundY - 134, 190, 134, '#ffd54f');
-  drawTownShopStall(ctx, shopX, groundY);
-  drawTownPropLabel(ctx, shopX, groundY + 6, 'Barks Shop');
-  uiRegisterRegion('start:barksShop', shopX - 95, groundY - 134, 190, 134, {});
-
-  // Dock + boat
-  if (hovered('start:adventure')) drawTownHoverGlow(ctx, boatX - 110, groundY - 150, 220, 150, '#ff6e14');
-  drawTownDockAndBoat(ctx, boatX, groundY, menuGlowTime);
-  drawTownPropLabel(ctx, boatX, groundY + 6, 'Events');
-  uiRegisterRegion('start:adventure', boatX - 110, groundY - 150, 220, 150, {});
-
-  // Guide NPC
-  if (hovered('start:worldMap')) drawTownHoverGlow(ctx, guideX - 60, groundY - 150, 120, 150, '#8bc34a');
-  drawTownGuide(ctx, guideX, groundY, menuGlowTime);
-  drawTownPropLabel(ctx, guideX, groundY + 6, 'Guide');
-  uiRegisterRegion('start:worldMap', guideX - 60, groundY - 150, 120, 150, {});
-
-  // Signpost (secondary — direct access to every biome map)
-  if (hovered('start:play')) drawTownHoverGlow(ctx, signpostX - 45, groundY - 112, 90, 112, '#8bc34a');
-  drawTownSignpost(ctx, signpostX, groundY);
-  uiRegisterRegion('start:play', signpostX - 45, groundY - 112, 90, 112, {});
-
-  // Archery stand: Sandbox's own dedicated building (direct request,
-  // relayed from the peer session — "sandbox will just be archery and the
-  // map will look like a archery map"), starting Sandbox directly on its
-  // own bespoke map (MAP_TYPES.archeryRange, map.js) rather than offering
-  // it as a mode choice on any biome map.
-  if (hovered('start:archery')) drawTownHoverGlow(ctx, archeryX - 70, groundY - 120, 140, 120, '#c9a227');
-  drawTownArcheryStand(ctx, archeryX, groundY);
-  drawTownPropLabel(ctx, archeryX, groundY + 6, 'Archery');
-  uiRegisterRegion('start:archery', archeryX - 70, groundY - 120, 140, 120, {});
-
-  drawMenuTooltip(ctx);
+  // Shop/Sandbox (direct follow-up request, "get rid of the bug tower
+  // defense main menu"): two smaller secondary buttons reusing the same
+  // 'start:barksShop'/'start:archery' ids the old Town hub's own shop
+  // stall/archery stand used, now that the Town hub itself is gone.
+  const secondaryWidth = 140;
+  const secondaryHeight = 40;
+  const secondaryGap = 16;
+  const secondaryY = buttonY + buttonHeight + 20;
+  const shopX = logicalWidth / 2 - secondaryGap / 2 - secondaryWidth;
+  const sandboxX = logicalWidth / 2 + secondaryGap / 2;
+  uiDrawButton(ctx, { x: shopX, y: secondaryY, w: secondaryWidth, h: secondaryHeight, label: 'Shop', hovered: hovered('start:barksShop') });
+  uiRegisterRegion('start:barksShop', shopX, secondaryY, secondaryWidth, secondaryHeight, {});
+  uiDrawButton(ctx, { x: sandboxX, y: secondaryY, w: secondaryWidth, h: secondaryHeight, label: 'Sandbox', hovered: hovered('start:archery') });
+  uiRegisterRegion('start:archery', sandboxX, secondaryY, secondaryWidth, secondaryHeight, {});
 }
 
 // ---------------------------------------------------------------------------
@@ -6214,17 +5488,13 @@ function getTooltipLines(region) {
     return [map.name, map.builtin ? 'Built-in map' : 'Custom map'];
   }
 
-  // Single-map pivot (direct request): these 3 buttons used to open a
-  // map carousel / event-select screen — now unreachable (see
-  // activateRegion()'s own comment) — and instead launch straight into a
-  // Sand Castle run, same as 'start:archery' already did for Sandbox.
+  // The title screen's own 3 buttons (direct request: "get rid of the
+  // bug tower defense main menu" -- these used to be Town-hub buildings).
   if (region.id === 'start:play') return ['Defend the Sand Castle on Medium.'];
   if (region.id === 'start:archery') return ['Play Sandbox on the Archery Range.', 'Unlimited Shells, no health loss.'];
-  if (region.id === 'start:adventure') return ['Defend the Sand Castle in Adventure mode.'];
   if (region.id === 'eventselect:hollow') return ['A single run to round 50 — The Hollow Crow awaits.'];
   if (region.id === 'eventselect:blizzard') return ['A single run to round 50 — the Woolly Mammoth awaits.'];
   if (region.id === 'eventselect:menu') return ['Back to town.'];
-  if (region.id === 'start:worldMap') return ['Defend the Sand Castle on Medium.'];
   if (region.id === 'worldmap:back') return ['Back to town.'];
   if (region.id === 'worldmap:events') return ['Browse the special event stages.', 'Featured now: The Blizzard Event.'];
   if (region.id.startsWith('worldmap:play:')) {
@@ -6365,12 +5635,7 @@ function activateRegion(region) {
   }
 
   if (region.id === 'menu-return') {
-    gameState = 'menu';
-    return;
-  }
-
-  if (region.id === 'titlescreen:play') {
-    gameState = 'menu'; // the existing Town hub -- every building there is untouched
+    gameState = 'titleScreen';
     return;
   }
 
@@ -6381,30 +5646,21 @@ function activateRegion(region) {
   }
 
   if (region.id === 'start:play') {
-    // Single-map pivot: Sand Castle is now the only real map a normal run
-    // can be played on (see MAP_TYPE_ORDER, map.js), so the old "pick a
-    // map" carousel this used to open has nothing left to choose between
-    // — launches straight into a run instead, same direct-launch shape
-    // 'start:archery' below already uses for Sandbox.
+    // The title screen's own primary Play button (direct follow-up: "get
+    // rid of the bug tower defense main menu" -- this used to be the Town
+    // hub's signpost). Single-map pivot: Sand Castle is the only real map
+    // a normal run can be played on (see MAP_TYPE_ORDER, map.js), so this
+    // launches straight into a run rather than opening any kind of picker.
     selectedMap = MAP_TYPES.sandCastle;
     startGame('medium');
     return;
   }
 
   if (region.id === 'start:archery') {
+    // The title screen's own secondary Sandbox button (used to be the
+    // Town hub's Archery stand).
     selectedMap = MAP_TYPES.archeryRange;
     startGame('sandbox');
-    return;
-  }
-
-  if (region.id === 'start:adventure') {
-    // The Hollow/Blizzard event stages this used to open were removed
-    // along with every other retired biome map (see map.js's Sand Castle
-    // section) — temporary placeholder redirect, same direct-launch
-    // shape as 'start:play' above, until the Town hub itself gets
-    // redesigned for the single-map pivot (an already-tracked follow-up).
-    selectedMap = MAP_TYPES.sandCastle;
-    startGame('medium');
     return;
   }
 
@@ -6421,7 +5677,7 @@ function activateRegion(region) {
   }
 
   if (region.id === 'eventselect:menu') {
-    gameState = 'menu';
+    gameState = 'titleScreen';
     return;
   }
 
@@ -6449,22 +5705,24 @@ function activateRegion(region) {
   }
 
   if (region.id === 'gameover:menu') {
-    gameState = 'menu';
+    gameState = 'titleScreen';
     return;
   }
 
   if (region.id === 'stagecomplete:menu') {
-    gameState = 'menu';
+    gameState = 'titleScreen';
     return;
   }
 
   if (region.id === 'start:barksShop') {
+    // The title screen's own secondary Shop button (used to be the Town
+    // hub's shop stall).
     gameState = 'barksShop';
     return;
   }
 
   if (region.id === 'barksshop:menu') {
-    gameState = 'menu';
+    gameState = 'titleScreen';
     return;
   }
 
@@ -6485,19 +5743,8 @@ function activateRegion(region) {
     return;
   }
 
-  if (region.id === 'start:worldMap') {
-    // Same single-map-pivot redirect as 'start:play' above — the World
-    // Map screen this used to open (WORLD_MAP_REGION_LAYOUT, map.js) was
-    // a fixed 8-region layout keyed by the now-deleted biome ids and
-    // would throw the instant it tried to look up a region for Sand
-    // Castle, so it's no longer reachable at all rather than left broken.
-    selectedMap = MAP_TYPES.sandCastle;
-    startGame('medium');
-    return;
-  }
-
   if (region.id === 'worldmap:back') {
-    gameState = 'menu';
+    gameState = 'titleScreen';
     return;
   }
 
@@ -6513,7 +5760,7 @@ function activateRegion(region) {
   }
 
   if (region.id === 'mapselect:back') {
-    gameState = 'menu';
+    gameState = 'titleScreen';
     return;
   }
   if (region.id === 'mapselect:prev') {
@@ -6793,10 +6040,10 @@ function loop(timestamp) {
   const frameTime = lastTime ? Math.min((timestamp - lastTime) / 1000, MAX_FRAME_TIME) : 0;
   lastTime = timestamp;
 
-  // Nothing to simulate on the menu — time simply doesn't accumulate while
-  // it's up, same as the game being paused. The menu's own trophy-trail
-  // animation is purely cosmetic and runs on real elapsed time instead,
-  // independent of this accumulator.
+  // Nothing to simulate on a menu screen — time simply doesn't accumulate
+  // while one is up, same as the game being paused. A screen's own
+  // cosmetic animation (title-screen waves, splash-screen glow pulses)
+  // instead runs on real elapsed time, independent of this accumulator.
   if (gameState === 'playing') {
     accumulator += frameTime * gameSpeed;
     while (accumulator >= FIXED_DT) {
@@ -6805,13 +6052,10 @@ function loop(timestamp) {
     }
   } else if (gameState === 'titleScreen') {
     titleScreenTime += frameTime;
-  } else if (gameState === 'menu') {
-    menuGlowTime += frameTime;
-    if (menuTrophyEnemies) updateMenuTrophyEnemies(frameTime);
   } else if (gameState === 'hollowSplash') {
     // The splash's own glow pulses/ember drift (see renderHollowSplash)
-    // are cosmetic only, so — same as the menu trophy trail above — this
-    // runs on real elapsed time rather than the fixed-step accumulator.
+    // are cosmetic only, so this runs on real elapsed time rather than
+    // the fixed-step accumulator.
     hollowSplashTime += frameTime;
   } else if (gameState === 'blizzardSplash') {
     blizzardSplashTime += frameTime;

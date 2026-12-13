@@ -445,39 +445,22 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       renderMapSelect,
       getMapCarouselIndex: () => mapCarouselIndex,
       setMapCarouselIndex: (value) => { mapCarouselIndex = value; },
-      // "Adventures" -> "Events" rename + fancy glowing title treatment
-      // (direct request): lets a test exercise the real renderMenu() draw
-      // code, force the hover state it reads, and control its cosmetic
-      // glow clock the same way getHollowSplashTime above does for the
-      // splash screen's own clock.
-      renderMenu,
       // New title screen (direct request: "make a new main menu thats
       // pixelated and is just a beach with waves... sand castle siege...
-      // below it a play button"), the game's new first screen ahead of
-      // the Town hub above: lets a test drive its own real draw code and
-      // cosmetic wave clock, and read back its Play button's hit region.
+      // below it a play button"), the game's first screen: lets a test
+      // drive its own real draw code and cosmetic wave clock, and read
+      // back its Play/Shop/Sandbox buttons' hit regions. Replaced the old
+      // Town-hub building-select screen ('menu', renderMenu) outright per
+      // a direct follow-up request ("get rid of the bug tower defense
+      // main menu") -- see git history for that code and its own exports.
       renderTitleScreen, renderTitleScreenScene, getTitleScreenTime: () => titleScreenTime,
       setTitleScreenTime: (value) => { titleScreenTime = value; },
       TITLE_SCREEN_PIXEL_WIDTH, TITLE_SCREEN_PIXEL_HEIGHT,
-      // Winter follow-up (snow ground + falling snow + Guide scarf + hat
-      // rigged to the head): lets a test exercise each drawn piece
-      // directly rather than only inferring them through renderMenu()'s
-      // own "doesn't throw" coverage.
-      renderTownBackdrop, drawTownGuide, drawSafariHat, drawTownScarf, drawBlizzardSplashSnow,
-      // 2nd winter follow-up (bushes snow-covered, water frozen, shop
-      // stall string lights): lets a test call each piece's own draw
-      // function directly, same convention as the rest of this list.
-      drawTownBush, drawTownShopStall, drawTownDockAndBoat,
-      // Archery stand (Sandbox's own dedicated Town building, relayed from
-      // the peer session's per-building-gamemode course correction): lets
-      // a test call its draw function directly, same convention as above.
-      drawTownArcheryStand, drawTownSignpost,
+      drawBlizzardSplashSnow,
       // Sprite-art overhaul, Phase 1 (direct request: "generate new sprite
       // art with SVG"): lets a test drive the sprite registry directly —
-      // whether a key is registered/ready, and that each Town building's
-      // draw function still renders (via its procedural fallback, since
-      // ImageStub above never reports an image as loaded) without
-      // throwing either way.
+      // whether a key is registered/ready, same convention every later
+      // sprite-art addition (Crab tower, Sand Castle terrain) also reuses.
       isSpriteReady, SPRITE_MANIFEST,
       // Crab tower (new idea, raster sprite-only tower): lets a test read
       // its own per-tier visual-size table, call the aspect-preserving
@@ -488,8 +471,6 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       registerAnimation, getAnimationFrameKey, getAnimationDuration, drawAnimatedCenteredSprite,
       getHoverRegion: () => hoverRegion,
       setHoverRegion: (region) => { hoverRegion = region; },
-      getMenuGlowTime: () => menuGlowTime,
-      setMenuGlowTime: (value) => { menuGlowTime = value; },
       // Open-field rework, part 2 (walking towers): lets a test drive the
       // actual movement/legs code directly rather than only inferring it
       // through update()'s side effects.
@@ -578,10 +559,11 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       getFertilizerTargeting: () => fertilizerTargeting,
       setFertilizerTargeting: (value) => { fertilizerTargeting = value; },
       setRound: (value) => { round = value; },
-      // Town hub scene + World Map (direct follow-up request, relayed from
-      // the peer session): renderMenu above now draws the Town scene
-      // instead of the old button list; renderWorldMap/getMapDifficultyLabel
-      // are the new overlay it opens into via the Guide NPC.
+      // World Map overlay (direct follow-up request, relayed from the peer
+      // session, predating the Town hub's own later removal): a single
+      // overworld view, renderWorldMap/getMapDifficultyLabel, currently
+      // unreachable in play (see MENU_STATES's own comment, game.js) but
+      // still covered here since tests drive it directly.
       renderWorldMap, getMapDifficultyLabel, MAP_DIFFICULTY_MULTIPLIER,
       // World Map single-landmass rework (direct follow-up request,
       // relayed from the peer session): drawWorldMapIsland (map.js) is
@@ -598,8 +580,9 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       EVENTS_PIN_LAYOUT, drawEventPinFlag,
       // Front-on sunset-backdrop follow-up (direct request, with a
       // reference screenshot): lets a test confirm the sky is actually
-      // drawn as the expected band stack rather than only checking
-      // renderMenu() doesn't throw.
+      // drawn as the expected band stack rather than only checking a
+      // render function doesn't throw. Also reused by the title screen's
+      // own sunset sky (see renderTitleScreenScene, game.js).
       TOWN_SKY_BANDS,
       // Flood mechanic (core-mechanic replacement, flood.js): lets a test
       // drive the simulation/drain/goal-damage functions directly and
