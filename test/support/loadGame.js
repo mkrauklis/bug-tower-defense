@@ -451,6 +451,14 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // glow clock the same way getHollowSplashTime above does for the
       // splash screen's own clock.
       renderMenu,
+      // New title screen (direct request: "make a new main menu thats
+      // pixelated and is just a beach with waves... sand castle siege...
+      // below it a play button"), the game's new first screen ahead of
+      // the Town hub above: lets a test drive its own real draw code and
+      // cosmetic wave clock, and read back its Play button's hit region.
+      renderTitleScreen, renderTitleScreenScene, getTitleScreenTime: () => titleScreenTime,
+      setTitleScreenTime: (value) => { titleScreenTime = value; },
+      TITLE_SCREEN_PIXEL_WIDTH, TITLE_SCREEN_PIXEL_HEIGHT,
       // Winter follow-up (snow ground + falling snow + Guide scarf + hat
       // rigged to the head): lets a test exercise each drawn piece
       // directly rather than only inferring them through renderMenu()'s

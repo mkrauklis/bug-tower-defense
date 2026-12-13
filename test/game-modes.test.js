@@ -25,11 +25,22 @@ test('GAME_MODES has exactly medium, sandbox, adventure, and blizzard, with the 
   );
 });
 
-test('the game boots into the menu, not straight into gameplay', () => {
+test('the game boots into the new title screen, not straight into gameplay or even the Town hub', () => {
+  // Direct follow-up request ("make a new main menu thats pixelated and
+  // is just a beach... sand castle siege... below it a play button"):
+  // the title screen is now the very first thing shown, ahead of the
+  // existing Town hub ('menu') — see js/game.js's own gameState comment.
   const game = loadFullGameContext();
-  assert.equal(game.getGameState(), 'menu');
+  assert.equal(game.getGameState(), 'titleScreen');
   assert.equal(game.getCurrentMode(), null);
   assert.deepEqual(game.getActiveEnemies(), []); // no auto-spawned wave before a mode is chosen
+});
+
+test('"titlescreen:play" leads from the title screen into the existing, unchanged Town hub', () => {
+  const game = loadFullGameContext();
+  assert.equal(game.getGameState(), 'titleScreen');
+  game.activateRegion({ id: 'titlescreen:play' });
+  assert.equal(game.getGameState(), 'menu');
 });
 
 test('startGame switches to playing, resets run state, and spawns round 1 (Tide\'s Surface Water) for a real mode', () => {

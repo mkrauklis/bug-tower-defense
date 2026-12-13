@@ -142,13 +142,19 @@ function isWorldPoint(x, y) {
   return layoutMode === 'stacked' ? y < WORLD_HEIGHT : x < WORLD_WIDTH;
 }
 
-// 'menu' (canvas-drawn mode-select screen, see renderMenu()) or 'playing'
-// (the existing gameplay) — the game boots into the menu and only starts
-// simulating once a mode is chosen (see startGame() below). gameSpeed/
-// lastTime/accumulator keep running regardless of state (see loop()), but
-// update() is only ever called while 'playing', so nothing advances while
-// the menu is up.
-let gameState = 'menu';
+// 'titleScreen' (the new pixelated beach/sunset title card, see
+// renderTitleScreen() below -- direct request: "make a new main menu
+// thats pixelated and is just a beach with waves... sand castle siege...
+// below it a play button"), 'menu' (the existing Town-hub building-select
+// screen, see renderMenu()), or 'playing' (the existing gameplay) — the
+// game now boots into the title screen, whose own Play button leads to
+// the Town hub exactly as before (gameState = 'menu'), so every existing
+// building/entry point there (Shop/Events/Guide/Signpost/Archery) is
+// untouched. Only starts simulating once a mode is actually chosen there
+// (see startGame() below). gameSpeed/lastTime/accumulator keep running
+// regardless of state (see loop()), but update() is only ever called
+// while 'playing', so nothing advances while a menu screen is up.
+let gameState = 'titleScreen';
 let currentModeKey = null;
 let currentMode = null;
 
@@ -2286,7 +2292,8 @@ function render() {
 
   if (MENU_STATES.has(gameState)) {
     canvas.style.cursor = 'default';
-    if (gameState === 'menu') renderMenu(ctx);
+    if (gameState === 'titleScreen') renderTitleScreen(ctx);
+    else if (gameState === 'menu') renderMenu(ctx);
     else if (gameState === 'mapSelect') renderMapSelect(ctx);
     else if (gameState === 'stageComplete') renderStageComplete(ctx);
     else if (gameState === 'eventSelect') renderEventSelect(ctx);
@@ -3326,7 +3333,7 @@ function renderSandboxSpawnSection(ctx, x, width, startY) {
 // 'hollowSplash' (see renderHollowSplash below) joins this set too — the
 // Hollow Event's own title/cover screen, shown between clicking
 // "Adventures" on the main menu and the run itself actually starting.
-const MENU_STATES = new Set(['menu', 'mapSelect', 'gameOver', 'stageComplete', 'eventSelect', 'hollowSplash', 'blizzardSplash', 'barksShop', 'worldMap']);
+const MENU_STATES = new Set(['titleScreen', 'menu', 'mapSelect', 'gameOver', 'stageComplete', 'eventSelect', 'hollowSplash', 'blizzardSplash', 'barksShop', 'worldMap']);
 
 // `skipBackground` lets renderMenu() paint its own forest-trail backdrop
 // (see renderMenuBackdrop below) instead of the flat fill every other
@@ -3392,6 +3399,12 @@ let blizzardSplashTime = 0;
 // fancy title treatment (see renderMenu). Advanced by loop() only while
 // gameState is 'menu', alongside updateMenuTrophyEnemies().
 let menuGlowTime = 0;
+
+// Same real-elapsed-time role as hollowSplashTime/menuGlowTime above, but
+// for the new title screen (see renderTitleScreen below) — drives its
+// waves washing up and receding. Advanced by loop() only while gameState
+// is 'titleScreen'.
+let titleScreenTime = 0;
 
 // A defeated key could be from either map's roster — looked up against
 // both (boss keys are already terrain-prefixed, so only one ever matches)
@@ -4069,6 +4082,157 @@ function drawTownArcheryStand(ctx, x, groundY) {
     ctx.closePath();
     ctx.fill();
   });
+}
+
+// ---------------------------------------------------------------------------
+// Title screen (gameState === 'titleScreen', the game's new first screen --
+// direct request: "make a new main menu thats pixelated and is just a
+// beach with waves washing up and going back and there should be a sunset
+// and it should say sand castle siege and below it should be a play
+// button"). Its own Play button leads into the existing Town hub
+// ('menu', see renderMenu below) completely unchanged -- every building
+// there (Shop/Events/Guide/Signpost/Archery) still works exactly as
+// before; this only adds a new cover screen in front of it.
+//
+// "Pixelated": the scene (sky/sun/sea/waves/sand/castle) is drawn at a
+// small fixed resolution onto an offscreen canvas, then blown up onto the
+// real one with imageSmoothingEnabled off -- the same technique
+// js/sprites.js already relies on to keep real sprite art crisp, applied
+// here to a procedural scene instead of an image. The title text and Play
+// button are drawn crisp, directly on the real canvas, on top -- pixelating
+// small text at this scale would make it unreadable, and every other menu
+// screen in the game already draws its own UI text crisp regardless of
+// its backdrop (see drawMenuTitle).
+// ---------------------------------------------------------------------------
+
+const TITLE_SCREEN_PIXEL_WIDTH = 240;
+const TITLE_SCREEN_PIXEL_HEIGHT = 144;
+// How long one full "wash up the beach, then recede" cycle takes.
+const TITLE_WAVE_CYCLE_SECONDS = 4.2;
+
+let titleScreenOffscreenCanvas = null;
+let titleScreenOffscreenCtx = null;
+
+function getTitleScreenOffscreen() {
+  if (!titleScreenOffscreenCanvas) {
+    titleScreenOffscreenCanvas = document.createElement('canvas');
+    titleScreenOffscreenCanvas.width = TITLE_SCREEN_PIXEL_WIDTH;
+    titleScreenOffscreenCanvas.height = TITLE_SCREEN_PIXEL_HEIGHT;
+    titleScreenOffscreenCtx = titleScreenOffscreenCanvas.getContext('2d');
+  }
+  return titleScreenOffscreenCanvas;
+}
+
+// A simple flat-shape sand castle silhouette -- same "chunky, no gradient"
+// convention as drawTownHill/drawTownSun above, just enough to read as
+// "the sand castle" at this tiny resolution rather than a generic blob.
+function drawTitleScreenCastle(ctx, x, baseY, scale) {
+  const wallColor = '#c99a5b';
+  const roofColor = '#9a4a3a';
+  const towerWidth = 10 * scale;
+  const towerHeight = 16 * scale;
+  const bodyWidth = 30 * scale;
+  const bodyHeight = 10 * scale;
+
+  ctx.fillStyle = wallColor;
+  ctx.fillRect(x - bodyWidth / 2, baseY - bodyHeight, bodyWidth, bodyHeight);
+
+  [-1, 0, 1].forEach((slot) => {
+    const towerX = x + slot * (bodyWidth / 2 - towerWidth / 2) - towerWidth / 2;
+    const towerY = baseY - bodyHeight - towerHeight * (slot === 0 ? 1.15 : 1);
+    ctx.fillStyle = wallColor;
+    ctx.fillRect(towerX, towerY, towerWidth, baseY - bodyHeight - towerY);
+    ctx.fillStyle = roofColor;
+    ctx.beginPath();
+    ctx.moveTo(towerX - 1, towerY);
+    ctx.lineTo(towerX + towerWidth / 2, towerY - towerWidth * 0.8);
+    ctx.lineTo(towerX + towerWidth + 1, towerY);
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
+// The pixelated scene itself, drawn at TITLE_SCREEN_PIXEL_WIDTH/HEIGHT
+// resolution -- sunset sky (reusing TOWN_SKY_BANDS' own palette so it
+// matches the Town hub's sunset rather than inventing a second one), a
+// low sun, a flat sea, a wavy shoreline that washes up the beach and
+// recedes on a slow sine cycle (titleScreenTime), sand, and a small
+// sand-castle silhouette.
+function renderTitleScreenScene(ctx, w, h, time) {
+  const horizonY = h * 0.42;
+  const beachBaseline = h * 0.68;
+  const waveReach = h * 0.07;
+
+  const bandHeight = horizonY / TOWN_SKY_BANDS.length;
+  TOWN_SKY_BANDS.forEach((color, i) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, i * bandHeight, w, bandHeight + 1);
+  });
+
+  ctx.fillStyle = '#ffdf8a';
+  ctx.beginPath();
+  ctx.arc(w * 0.5, horizonY * 0.78, w * 0.07, 0, Math.PI * 2);
+  ctx.fill();
+
+  // washPhase eases 0 -> 1 -> 0 over TITLE_WAVE_CYCLE_SECONDS -- how far up
+  // the beach the water currently reaches.
+  const washPhase = (Math.sin((time * Math.PI * 2) / TITLE_WAVE_CYCLE_SECONDS) + 1) / 2;
+
+  ctx.fillStyle = '#1f5f86';
+  ctx.fillRect(0, horizonY, w, beachBaseline - horizonY);
+
+  ctx.fillStyle = '#d9c192'; // same sand fill TERRAIN_THEMES.sandCastle's own path uses
+  ctx.fillRect(0, beachBaseline, w, h - beachBaseline);
+
+  // A wavy shoreline edge, one column at a time (chunky/pixel-stepped
+  // rather than a smooth curve, matching this scene's own low-res look):
+  // each column's own shoreline rises above the baseline by washPhase
+  // (the wash-up-and-recede cycle) plus a small per-column ripple, with a
+  // brighter foam strip right at the edge.
+  const columnStep = 4;
+  for (let x = 0; x < w; x += columnStep) {
+    const ripple = Math.sin(x * 0.22 + time * 3) * 2;
+    const shoreY = beachBaseline - washPhase * waveReach + ripple;
+    ctx.fillStyle = '#2f7aa8';
+    ctx.fillRect(x, shoreY, columnStep, beachBaseline - shoreY + 1);
+    ctx.fillStyle = 'rgba(230, 245, 250, 0.85)';
+    ctx.fillRect(x, shoreY - 1, columnStep, 2);
+  }
+
+  drawTitleScreenCastle(ctx, w * 0.5, beachBaseline + (h - beachBaseline) * 0.72, w / 240);
+}
+
+function renderTitleScreen(ctx) {
+  uiBeginFrame();
+
+  const offscreen = getTitleScreenOffscreen();
+  renderTitleScreenScene(titleScreenOffscreenCtx, TITLE_SCREEN_PIXEL_WIDTH, TITLE_SCREEN_PIXEL_HEIGHT, titleScreenTime);
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(offscreen, 0, 0, TITLE_SCREEN_PIXEL_WIDTH, TITLE_SCREEN_PIXEL_HEIGHT, 0, 0, logicalWidth, logicalHeight);
+  ctx.restore();
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#1a1208';
+  ctx.font = 'bold 58px sans-serif';
+  ctx.textBaseline = 'top';
+  ctx.fillText('Sand Castle Siege', logicalWidth / 2 + 3, logicalHeight * 0.16 + 3); // a flat dark offset shadow, no gradient/blur dependency
+  ctx.fillStyle = '#fff6e0';
+  ctx.fillText('Sand Castle Siege', logicalWidth / 2, logicalHeight * 0.16);
+  ctx.restore();
+
+  const buttonWidth = 200;
+  const buttonHeight = 52;
+  const buttonX = logicalWidth / 2 - buttonWidth / 2;
+  // Clear of both the title above and the sun's own halo (the sea band
+  // sits well below both, and gives the button a plain, high-contrast
+  // backdrop to read against).
+  const buttonY = logicalHeight * 0.5;
+  const hovered = Boolean(hoverRegion) && hoverRegion.id === 'titlescreen:play';
+  uiDrawButton(ctx, { x: buttonX, y: buttonY, w: buttonWidth, h: buttonHeight, label: 'Play', state: 'accent', hovered });
+  uiRegisterRegion('titlescreen:play', buttonX, buttonY, buttonWidth, buttonHeight, {});
 }
 
 function renderMenu(ctx) {
@@ -6205,6 +6369,11 @@ function activateRegion(region) {
     return;
   }
 
+  if (region.id === 'titlescreen:play') {
+    gameState = 'menu'; // the existing Town hub -- every building there is untouched
+    return;
+  }
+
   if (region.id.startsWith('spawn:')) {
     const entry = getSpawnEntryForEnemyKey(region.data.key);
     if (entry) spawnSingleEnemy(entry);
@@ -6634,6 +6803,8 @@ function loop(timestamp) {
       update(FIXED_DT);
       accumulator -= FIXED_DT;
     }
+  } else if (gameState === 'titleScreen') {
+    titleScreenTime += frameTime;
   } else if (gameState === 'menu') {
     menuGlowTime += frameTime;
     if (menuTrophyEnemies) updateMenuTrophyEnemies(frameTime);
