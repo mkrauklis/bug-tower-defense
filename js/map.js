@@ -437,6 +437,26 @@ const SAND_CASTLE_GOAL = { x: 860, y: 320, size: 60, radius: 70 };
 
 const SAND_CASTLE_SPAWN_EDGE = { x1: -10, y1: 60, x2: -10, y2: 580 };
 
+// The flood's own stream bed (direct request: "make the water follow a
+// stream that eventually connects to the sand castle") -- a winding
+// polyline from the spawn edge to the castle, read by flood.js's
+// buildFloodTerrain() to carve a shallow channel into the flood's own
+// terrain heightmap (lower ground along this line, rising away from it),
+// so water naturally pools and flows along this path under real
+// downhill-flow rules rather than needing a hand-tuned "bias toward the
+// goal" hack. Winds through the open middle band of the beach (y
+// 250-350ish) so it reads as a real meander and doesn't cut straight
+// through SAND_CASTLE_DRIFTWOOD's own clusters near the top/bottom edges.
+const SAND_CASTLE_STREAM = [
+  { x: 0, y: 300 },
+  { x: 160, y: 260 },
+  { x: 320, y: 340 },
+  { x: 480, y: 250 },
+  { x: 640, y: 350 },
+  { x: 780, y: 300 },
+  { x: SAND_CASTLE_GOAL.x, y: SAND_CASTLE_GOAL.y },
+];
+
 // A few driftwood "logs" (same capsule obstacle shape every open-field map
 // already used) scattered on the approach, so the beach isn't completely
 // featureless -- enemies route around them exactly like every other map's
@@ -842,6 +862,7 @@ const MAP_TYPES = {
     goal: SAND_CASTLE_GOAL,
     obstacles: SAND_CASTLE_DRIFTWOOD,
     spawnEdge: SAND_CASTLE_SPAWN_EDGE,
+    stream: SAND_CASTLE_STREAM,
   },
   archeryRange: {
     id: 'archeryRange',

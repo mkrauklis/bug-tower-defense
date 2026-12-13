@@ -1071,25 +1071,10 @@ function renderTower(ctx, tower, x, y, time) {
     // above resolves to a sprite key with nothing in SPRITE_MANIFEST and
     // drawCenteredSpriteNatural returns false. A flat circle read as "a
     // ball", not "a crab", so this draws a small procedural crab body
-    // instead -- same "ship something real now, swap in real art later"
-    // spirit as drawCrabClaw's own swing overlay just below, not an
-    // attempt at matching either path's real, still-missing art.
+    // instead -- "ship something real now, swap in real art later," not
+    // an attempt at matching either path's real, still-missing art.
     drawFallbackCrabBody(ctx, x, y, tierSize, tower.stats.color);
   }
-
-  // Claw-swing attack animation (direct follow-up: "make them swing their
-  // claw at enemies to attack" -- a real hand-drawn swing/attack sprite is
-  // a future follow-up once the user supplies those frames; this is a
-  // procedural vector overlay in the meantime, same "ship something real
-  // now, swap in real art later" spirit as every sprite/procedural
-  // fallback elsewhere in this file). `swing` traces the same up-and-back
-  // envelope regardless of which way attackFlash is counting: 0 at the
-  // instant of firing, peaking at 1 halfway through the flash window, back
-  // to 0 as it ends -- so the claw snaps out toward attackAngle and snaps
-  // back shut, timed to the attack itself rather than looping independently
-  // of it.
-  const swing = Math.sin(flashAmount * Math.PI);
-  drawCrabClaw(ctx, x, y, tierSize, tower.stats.color, tower.attackAngle, swing);
 }
 
 // Procedural stand-in body for whichever Crab path has no real sprite yet
@@ -1152,55 +1137,6 @@ function drawFallbackCrabBody(ctx, x, y, size, color) {
     ctx.arc(tipX, tipY, size * 0.06, 0, Math.PI * 2);
     ctx.fill();
   });
-  ctx.restore();
-}
-
-// See renderTower's own call site above for the animation-timing rationale.
-// A single pincer: a forearm stroke from the body out to a pivot point,
-// then two tip strokes splaying apart from that pivot (the "gape"), plus a
-// small filled knuckle circle so the two tip strokes read as one claw
-// rather than a bare V. At rest (swing 0) it's tucked in tight near the
-// body at a fixed idle angle with the tips nearly closed; at full swing
-// (swing 1) it's reached out toward `attackAngle` with the tips splayed
-// wide, like a snap mid-strike.
-function drawCrabClaw(ctx, x, y, size, color, attackAngle, swing) {
-  // Direct bug report: "why does the crab have a stick on its face" --
-  // the original version kept a modest-but-nonzero reach even at rest
-  // (swing 0), so an idle crab permanently showed a thin line poking out
-  // near its head. swing is exactly 0 whenever attackFlash is fully
-  // decayed (Math.sin(0) === 0, no floating-point residue), so skipping
-  // the whole draw at rest removes it completely -- nothing shows until
-  // the claw actually swings out for a real attack.
-  if (swing <= 0) return;
-  const restAngle = -Math.PI / 2.4;
-  const angle = restAngle + (attackAngle - restAngle) * swing;
-  const reach = size * (0.35 + swing * 0.45);
-  const gape = 0.12 + swing * 0.4;
-  const pivotX = x + Math.cos(angle) * size * 0.25;
-  const pivotY = y + Math.sin(angle) * size * 0.25;
-
-  ctx.save();
-  ctx.strokeStyle = shadeColor(color, -20);
-  ctx.fillStyle = shadeColor(color, -20);
-  ctx.lineWidth = Math.max(1.5, size * 0.1);
-  ctx.lineCap = 'round';
-
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(pivotX, pivotY);
-  ctx.stroke();
-
-  [-1, 1].forEach((side) => {
-    const tipAngle = angle + side * gape;
-    ctx.beginPath();
-    ctx.moveTo(pivotX, pivotY);
-    ctx.lineTo(pivotX + Math.cos(tipAngle) * reach * 0.6, pivotY + Math.sin(tipAngle) * reach * 0.6);
-    ctx.stroke();
-  });
-
-  ctx.beginPath();
-  ctx.arc(pivotX, pivotY, size * 0.1, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 }
 

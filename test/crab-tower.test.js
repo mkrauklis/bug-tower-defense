@@ -171,7 +171,7 @@ test('Crab gets no procedural walking legs and never wanders on an open-field ma
   assert.equal(game.getTowerWalkSpeed('crab'), 0);
 });
 
-test("updateTowerAttack sets tower.attackAngle toward whatever it actually just fired at, for the claw-swing animation to aim at", () => {
+test("updateTowerAttack sets tower.attackAngle toward whatever it actually just fired at, for the attack projectile to aim at", () => {
   const game = loadFullGameContext();
   const crab = game.createTower('crab');
   crab.x = 0;
@@ -186,31 +186,6 @@ test("updateTowerAttack sets tower.attackAngle toward whatever it actually just 
   game.updateTowerAttack(crab, crab.x, crab.y, 1 / 60);
   assert.ok(crab.attackCooldown > 0, 'expected the crab to have fired at the enemy directly to its right');
   assert.ok(Math.abs(crab.attackAngle - 0) < 1e-6, `expected attackAngle ~0 (straight right), got ${crab.attackAngle}`);
-});
-
-test('drawCrabClaw renders without throwing across its full rest-to-full-swing range, at every attack angle', () => {
-  const game = loadFullGameContext();
-  const ctx = makeNoopCtx();
-  [0, 0.25, 0.5, 0.75, 1].forEach((swing) => {
-    [0, Math.PI / 2, Math.PI, -Math.PI / 2].forEach((angle) => {
-      assert.doesNotThrow(() => game.drawCrabClaw(ctx, 300, 300, 40, '#c87a4a', angle, swing));
-    });
-  });
-});
-
-test('drawCrabClaw draws nothing at rest (swing 0) -- direct bug report: an idle crab was showing a permanent "stick" poking out near its head', () => {
-  const game = loadFullGameContext();
-  const drawCalls = [];
-  const ctx = new Proxy({}, {
-    get(obj, prop) {
-      if (prop === 'measureText') return () => ({ width: 10 });
-      if (prop === 'beginPath' || prop === 'stroke' || prop === 'fill') return () => drawCalls.push(prop);
-      return () => {};
-    },
-    set() { return true; },
-  });
-  game.drawCrabClaw(ctx, 300, 300, 40, '#c87a4a', Math.PI / 2, 0);
-  assert.deepEqual(drawCalls, [], 'expected no drawing calls at all when swing is 0');
 });
 
 test('Brawler and Barnacle Path crabs render without throwing at every tier, same as Molt Path, via the drawFallbackCrabBody fallback', () => {

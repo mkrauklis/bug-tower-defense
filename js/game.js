@@ -922,6 +922,45 @@ function renderFloatingTexts(ctx) {
   });
 }
 
+// Crab's own flood-mode attack visual (direct follow-up: "get rid of the
+// random thing the crabs use to attack and make it just a projectile" --
+// replaces the claw-swing overlay towers.js used to draw, drawCrabClaw,
+// now deleted). Purely cosmetic: updateTowerDrain's own continuous
+// radius-drain already happened the instant it was applied, so this
+// doesn't deal any damage itself -- it just gives that drain a visible
+// shot traveling from the tower to whatever cell it's actually draining,
+// so the attack reads as "it shot the water" instead of a disembodied
+// flash. A short, fixed travel time regardless of real distance -- it
+// only needs to look about-instantaneous, not model true projectile
+// speed. Sandbox/Archery Range need none of this -- Crab's attackType
+// there is the ordinary 'projectile' (see createTower()), so it already
+// gets a real traveling shot from spawnProjectile()/renderProjectiles().
+const DRAIN_SHOT_DURATION = 0.22;
+let drainShots = [];
+
+function spawnDrainShot(fromX, fromY, toX, toY) {
+  drainShots.push({ fromX, fromY, toX, toY, remaining: DRAIN_SHOT_DURATION });
+}
+
+function updateDrainShots(deltaSeconds) {
+  drainShots.forEach((shot) => {
+    shot.remaining -= deltaSeconds;
+  });
+  drainShots = drainShots.filter((shot) => shot.remaining > 0);
+}
+
+function renderDrainShots(ctx) {
+  drainShots.forEach((shot) => {
+    const progress = 1 - shot.remaining / DRAIN_SHOT_DURATION; // 0 -> 1, tower -> target
+    const x = shot.fromX + (shot.toX - shot.fromX) * progress;
+    const y = shot.fromY + (shot.toY - shot.fromY) * progress;
+    ctx.fillStyle = '#bfe9ff';
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
 function spawnProjectile(tower, target, damageMultiplier = 1) {
   const dx = target.x - tower.x;
   const dy = target.y - tower.y;
@@ -1323,10 +1362,13 @@ function updateTowerDrain(tower, deltaSeconds) {
   if (tower.attackCooldown <= 0) {
     tower.attackCooldown = tower.stats.attackInterval;
     tower.attackFlash = ATTACK_FLASH_DURATION;
-    // Cosmetic aim only — drainFloodInRadius above already treated every
-    // cell in range uniformly regardless of direction.
+    // Cosmetic aim/shot only — drainFloodInRadius above already treated
+    // every cell in range uniformly regardless of direction.
     const wettest = getWettestCellInRadius(tower.x, tower.y, tower.stats.range);
-    if (wettest) tower.attackAngle = Math.atan2(wettest.y - tower.y, wettest.x - tower.x);
+    if (wettest) {
+      tower.attackAngle = Math.atan2(wettest.y - tower.y, wettest.x - tower.x);
+      spawnDrainShot(tower.x, tower.y, wettest.x, wettest.y);
+    }
   }
 }
 
@@ -2150,6 +2192,7 @@ function update(deltaSeconds) {
     towers.forEach((tower) => updateTowerAttack(tower, tower.x, tower.y, deltaSeconds));
   }
   updateProjectiles(deltaSeconds);
+  updateDrainShots(deltaSeconds);
   updateConsumedTowerEffects(deltaSeconds);
   updateFloatingTexts(deltaSeconds);
   updateBarksAwardBanner(deltaSeconds);
@@ -2290,6 +2333,7 @@ function render() {
 
   renderEnemies(ctx, animationTime);
   renderProjectiles(ctx);
+  renderDrainShots(ctx);
   renderConsumedTowerEffects(ctx);
   renderWildlife(ctx, wildlife, animationTime, 'firefly'); // glowing, drawn on top so it reads over everything
   renderLanternfishEvent(ctx, animationTime); // Deep Sea only, and only during its own brief rise/fade window

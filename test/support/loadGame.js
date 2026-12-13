@@ -476,7 +476,7 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // raster draw helper directly, and drive the generic animation-
       // frame playback machinery built ahead of the real idle/attack
       // frames the user is supplying separately.
-      CRAB_TIER_VISUAL_SIZE, drawCenteredSpriteNatural, drawCrabClaw, getCrabSpriteKey, drawFallbackCrabBody,
+      CRAB_TIER_VISUAL_SIZE, drawCenteredSpriteNatural, getCrabSpriteKey, drawFallbackCrabBody,
       registerAnimation, getAnimationFrameKey, getAnimationDuration, drawAnimatedCenteredSprite,
       getHoverRegion: () => hoverRegion,
       setHoverRegion: (region) => { hoverRegion = region; },
@@ -601,9 +601,23 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       resetFlood, updateFlood, drainFloodInRadius, getFloodGoalDamage, getFloodSourceRate,
       getFloodSourceCells, getFloodLevel, setFloodLevel, worldToFloodCell, getFloodCellsInRadius,
       getWettestCellInRadius, renderFlood,
-      FLOOD_COLS, FLOOD_ROWS, FLOOD_CELL_SIZE, FLOOD_CELL_MAX, FLOOD_FLOW_THRESHOLD,
+      FLOOD_COLS, FLOOD_ROWS, FLOOD_CELL_SIZE, FLOOD_CELL_MAX, FLOOD_MIN_LEVEL,
       FLOOD_GOAL_DAMAGE_THRESHOLD, FLOOD_ROUND_DURATION, FLOOD_SHELLS_PER_DRAIN,
+      // Stream/real-water-physics follow-up ("make the water follow a
+      // stream that eventually connects to the sand castle" + "make water
+      // behave like actual water physics"): lets a test read/rebuild the
+      // terrain heightmap directly and confirm the channel is actually
+      // the lowest ground.
+      buildFloodTerrain, getFloodTerrainHeight,
+      getFloodChannelDepth: (col, row) => floodChannelDepth[row * FLOOD_COLS + col],
+      FLOOD_CHANNEL_DEPTH, FLOOD_CHANNEL_WIDTH, FLOOD_GLOBAL_TILT, FLOOD_FLOW_RATE,
       updateTowerDrain,
+      // Crab's own cosmetic attack-shot follow-up ("get rid of the random
+      // thing the crabs use to attack and make it just a projectile" --
+      // replaces the deleted claw-swing overlay): lets a test confirm a
+      // drain actually spawns a visible shot, not just that nothing throws.
+      spawnDrainShot, updateDrainShots, renderDrainShots,
+      getDrainShots: () => drainShots,
       getFloodRoundTimer: () => floodRoundTimer,
       setFloodRoundTimer: (value) => { floodRoundTimer = value; },
     };

@@ -184,6 +184,37 @@ test('renderFlood never throws, with or without water on the grid', () => {
   assert.doesNotThrow(() => game.renderFlood(ctx));
 });
 
+test('updateTowerDrain spawns a cosmetic drain shot toward the wettest cell each time its cooldown fires (direct follow-up: "make it just a projectile")', () => {
+  const game = loadFullGameContext();
+  game.startGame('medium');
+  const tower = game.createTower('crab');
+  tower.x = 0;
+  tower.y = 300;
+  game.setTowers([tower]);
+
+  for (let i = 0; i < 300; i += 1) game.updateFlood(1 / 60, 1); // build up real water in range first
+  assert.equal(game.getDrainShots().length, 0);
+
+  game.updateTowerDrain(tower, 1); // a full attackInterval-plus tick guarantees the cooldown fires at least once
+  assert.equal(game.getDrainShots().length, 1);
+  const shot = game.getDrainShots()[0];
+  assert.equal(shot.fromX, tower.x);
+  assert.equal(shot.fromY, tower.y);
+});
+
+test('drain shots travel from tower to target over their own short lifetime, then expire, and never throw to render', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+  game.spawnDrainShot(0, 0, 100, 0);
+  assert.doesNotThrow(() => game.renderDrainShots(ctx));
+
+  game.updateDrainShots(0.1);
+  assert.equal(game.getDrainShots().length, 1, 'should still be alive partway through its lifetime');
+
+  game.updateDrainShots(1); // well past its short duration
+  assert.equal(game.getDrainShots().length, 0, 'should have expired and been removed');
+});
+
 test("the selected-tower panel shows Water Drained outside Sandbox and Damage Dealt in Sandbox, both reading the same totalDamageDealt field", () => {
   const game = loadFullGameContext();
   game.startGame('medium');
