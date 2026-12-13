@@ -4158,16 +4158,47 @@ const ARCHERY_HAY_BALES = [
   { x1: 610, y1: 520, x2: 670, y2: 520, radius: 24 },
 ];
 
+// Reference-photo follow-up (peer-relayed): the user shared a real
+// outdoor archery field photo and wants this map to look like it — an
+// open field with a long ROW of many standard circular targets lined up
+// across the back, backed by a tree line. Purely visual (the peer's own
+// words: "doesn't need to change the open-field pathing/obstacle logic
+// underneath, just what's drawn") — ARCHERY_TARGET above is untouched
+// and still the one real, functional goal (its exact x/y/size/radius are
+// wired into enemy pathing/attack detection); these are everything else
+// in the row around it, decoration only. The 7 slots (6 here + the real
+// goal) are evenly spaced top-to-bottom at this same back-edge x so the
+// real goal sits seamlessly in the row rather than looking like a
+// special case — y = 60, 146.67, 233.33, [320, the real goal], 406.67,
+// 493.33, 580 (every 86.67px). Mostly standard faces with a couple of
+// solid black/gold ones mixed in for variety, matching a real
+// tournament field's own mix of face styles down the line.
+const ARCHERY_DECORATIVE_TARGETS = [
+  { x: 900, y: 60, size: 46, faceStyle: 'standard' },
+  { x: 900, y: 146.67, size: 46, faceStyle: 'standard' },
+  { x: 900, y: 233.33, size: 46, faceStyle: 'black' },
+  { x: 900, y: 406.67, size: 46, faceStyle: 'standard' },
+  { x: 900, y: 493.33, size: 46, faceStyle: 'gold' },
+  { x: 900, y: 580, size: 46, faceStyle: 'standard' },
+];
+
 const ARCHERY_DECOR = {
   target: ARCHERY_TARGET,
+  decorativeTargets: ARCHERY_DECORATIVE_TARGETS,
   bales: ARCHERY_HAY_BALES,
-  // A tree line around the field's edges only (not scattered through
-  // the middle like Deep Forest's own dense canopy) — reads as a
-  // clearing bounded by woods rather than a forest with trees removed.
+  // A tree line around the field's edges — reads as a clearing bounded
+  // by woods rather than a forest with trees removed. The back edge
+  // (x ~ 915-925, just behind the target row above) got several more
+  // entries filling the gaps between the row's own y-slots, so the
+  // targets now read as backed by a continuous tree line (the
+  // reference photo's own "tree line along the back horizon") rather
+  // than just the 2 corner trees that were there before.
   trees: [
     { x: 40, y: 60, r: 24 }, { x: 40, y: 320, r: 26 }, { x: 40, y: 580, r: 24 },
     { x: 480, y: 20, r: 20 }, { x: 480, y: 610, r: 20 },
     { x: 900, y: 60, r: 22 }, { x: 900, y: 580, r: 26 },
+    { x: 925, y: 103, r: 18 }, { x: 925, y: 190, r: 20 }, { x: 925, y: 277, r: 18 },
+    { x: 925, y: 363, r: 20 }, { x: 925, y: 450, r: 18 }, { x: 925, y: 537, r: 20 },
   ],
   grassTufts: [
     { x: 150, y: 110 }, { x: 260, y: 230 }, { x: 460, y: 260 }, { x: 560, y: 340 },
@@ -4225,13 +4256,30 @@ function drawHayBale(ctx, obstacle) {
   ctx.restore();
 }
 
+// Reference-photo follow-up (peer-relayed, visual-only — see
+// ARCHERY_DECORATIVE_TARGETS' own comment below): real tournament fields
+// mix in a couple of solid-color "boss" target faces (all-black, all-
+// gold) alongside the standard white/black/blue/red/gold face for
+// variety down the line. `faceStyle` picks which; every other part of
+// the target (stand, backing, arrows) is identical regardless.
+const ARCHERY_TARGET_FACE_STYLES = {
+  standard: ['#f4f4f4', '#2a2a2a', '#2f7a9c', '#c23b2e', '#ffcc33'],
+  black: ['#2a2a2a', '#2a2a2a', '#2a2a2a', '#2a2a2a', '#2a2a2a'],
+  gold: ['#ffcc33', '#ffcc33', '#ffcc33', '#ffcc33', '#ffcc33'],
+};
+
 // The goal structure: a standard 5-ring archery target (white/black/
 // blue/red/gold, outside in, the real World Archery color order) on a
 // 3-legged wooden stand, with a couple of arrows stuck in the face — the
 // thing enemies are attacking, so it reads as an active, defended range
 // rather than a plain prop, same "goal reads as inhabited" role
-// drawForestCabin's own lit doorway plays for Deep Forest.
-function drawArcheryTarget(ctx, x, y, size) {
+// drawForestCabin's own lit doorway plays for Deep Forest. Also reused
+// as-is for every purely-decorative target in the background row
+// (ARCHERY_DECORATIVE_TARGETS) — a real field is lined with many
+// individually-used targets, not one special one and a row of blanks, so
+// the same stand+face+arrows art applies to all of them; only
+// `faceStyle` (standard/black/gold) ever varies between them.
+function drawArcheryTarget(ctx, x, y, size, faceStyle = 'standard') {
   ctx.save();
   const faceY = y - size * 0.15;
 
@@ -4250,7 +4298,7 @@ function drawArcheryTarget(ctx, x, y, size) {
   ctx.arc(x, faceY, size * 0.72, 0, Math.PI * 2);
   ctx.fill();
 
-  const ringColors = ['#f4f4f4', '#2a2a2a', '#2f7a9c', '#c23b2e', '#ffcc33'];
+  const ringColors = ARCHERY_TARGET_FACE_STYLES[faceStyle] || ARCHERY_TARGET_FACE_STYLES.standard;
   ringColors.forEach((color, i) => {
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -4284,6 +4332,14 @@ function renderArcheryDecor(ctx, decor) {
   decor.grassTufts.forEach((tuft) => drawGrassTuft(ctx, tuft.x, tuft.y));
   decor.trees.forEach((tree) => drawMapTree(ctx, tree.x, tree.y, tree.r));
   if (decor.bales) decor.bales.forEach((bale) => drawHayBale(ctx, bale));
+  // Decorative row drawn before the real goal (so the real one — always
+  // drawn last — never gets visually buried under a neighbor if two ever
+  // sat close enough to overlap).
+  if (decor.decorativeTargets) {
+    decor.decorativeTargets.forEach((target) =>
+      drawArcheryTarget(ctx, target.x, target.y, target.size, target.faceStyle)
+    );
+  }
   if (decor.target) drawArcheryTarget(ctx, decor.target.x, decor.target.y, decor.target.size);
 }
 
@@ -4370,10 +4426,12 @@ const TERRAIN_THEMES = {
   // -6% darkening but a much bigger cut since this request explicitly
   // asked for "darker," not just "slightly."
   deepSea: { background: '#060c14', renderDecor: renderDeepSeaDecor },
-  // Archery Range (new built-in map, see its own section above): a
-  // bright, open grass green rather than any existing theme's own dark
-  // canopy shade — a real archery range is a sunlit clearing.
-  archery: { background: '#4f7a3a', renderDecor: renderArcheryDecor },
+  // Archery Range (new built-in map, see its own section above). Reference-
+  // photo follow-up (peer-relayed): muted from the original bright
+  // '#4f7a3a' sunlit-clearing green to a more desaturated, overcast tone —
+  // the shared reference photo's field was under a grey overcast sky, not
+  // bright sun — while staying clearly green/grass, not gray/dead.
+  archery: { background: '#5c7356', renderDecor: renderArcheryDecor },
 };
 
 // Fills the world background for the active theme — a flat

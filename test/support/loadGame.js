@@ -117,6 +117,10 @@ function loadGameContext() {
       // test read the actual theme background color and the fish lanes'
       // own deterministic data/render function directly.
       TERRAIN_THEMES, DEEP_SEA_BIOLUM_FISH, renderDeepSeaBiolumFish,
+      // Archery Range reference-photo follow-up (peer-relayed): lets a
+      // test read the real goal/decorative-target data and call the
+      // target-drawing function directly with each face style.
+      ARCHERY_TARGET, ARCHERY_DECOR, drawArcheryTarget,
     };
     `,
     context
