@@ -432,7 +432,7 @@ let mouseY = null;
 // then into startGame() below. Stays set after a game starts (so "← Menu"
 // followed by picking a mode again defaults back to the same map — see
 // renderMapSelect) until a different map is explicitly chosen.
-let selectedMap = MAP_TYPES.deepForest;
+let selectedMap = MAP_TYPES.sandCastle;
 
 // Which enemy types (ENEMY_TYPES/BOSS_TYPES keys) the player has ever
 // killed at least once in a real (non-Sandbox) game — persisted across
@@ -6142,7 +6142,13 @@ function activateRegion(region) {
   }
 
   if (region.id === 'start:play') {
-    gameState = 'mapSelect';
+    // Single-map pivot: Sand Castle is now the only real map a normal run
+    // can be played on (see MAP_TYPE_ORDER, map.js), so the old "pick a
+    // map" carousel this used to open has nothing left to choose between
+    // — launches straight into a run instead, same direct-launch shape
+    // 'start:archery' below already uses for Sandbox.
+    selectedMap = MAP_TYPES.sandCastle;
+    startGame('medium');
     return;
   }
 
@@ -6153,9 +6159,13 @@ function activateRegion(region) {
   }
 
   if (region.id === 'start:adventure') {
-    // Now opens the event-select screen (two parallel event stages)
-    // instead of jumping straight to a single splash screen.
-    gameState = 'eventSelect';
+    // The Hollow/Blizzard event stages this used to open were removed
+    // along with every other retired biome map (see map.js's Sand Castle
+    // section) — temporary placeholder redirect, same direct-launch
+    // shape as 'start:play' above, until the Town hub itself gets
+    // redesigned for the single-map pivot (an already-tracked follow-up).
+    selectedMap = MAP_TYPES.sandCastle;
+    startGame('medium');
     return;
   }
 
@@ -6237,7 +6247,13 @@ function activateRegion(region) {
   }
 
   if (region.id === 'start:worldMap') {
-    gameState = 'worldMap';
+    // Same single-map-pivot redirect as 'start:play' above — the World
+    // Map screen this used to open (WORLD_MAP_REGION_LAYOUT, map.js) was
+    // a fixed 8-region layout keyed by the now-deleted biome ids and
+    // would throw the instant it tried to look up a region for Sand
+    // Castle, so it's no longer reachable at all rather than left broken.
+    selectedMap = MAP_TYPES.sandCastle;
+    startGame('medium');
     return;
   }
 
