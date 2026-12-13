@@ -1094,6 +1094,14 @@ function renderTower(ctx, tower, x, y, time) {
 // (swing 1) it's reached out toward `attackAngle` with the tips splayed
 // wide, like a snap mid-strike.
 function drawCrabClaw(ctx, x, y, size, color, attackAngle, swing) {
+  // Direct bug report: "why does the crab have a stick on its face" --
+  // the original version kept a modest-but-nonzero reach even at rest
+  // (swing 0), so an idle crab permanently showed a thin line poking out
+  // near its head. swing is exactly 0 whenever attackFlash is fully
+  // decayed (Math.sin(0) === 0, no floating-point residue), so skipping
+  // the whole draw at rest removes it completely -- nothing shows until
+  // the claw actually swings out for a real attack.
+  if (swing <= 0) return;
   const restAngle = -Math.PI / 2.4;
   const angle = restAngle + (attackAngle - restAngle) * swing;
   const reach = size * (0.35 + swing * 0.45);

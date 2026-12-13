@@ -180,6 +180,21 @@ test('drawCrabClaw renders without throwing across its full rest-to-full-swing r
   });
 });
 
+test('drawCrabClaw draws nothing at rest (swing 0) -- direct bug report: an idle crab was showing a permanent "stick" poking out near its head', () => {
+  const game = loadFullGameContext();
+  const drawCalls = [];
+  const ctx = new Proxy({}, {
+    get(obj, prop) {
+      if (prop === 'measureText') return () => ({ width: 10 });
+      if (prop === 'beginPath' || prop === 'stroke' || prop === 'fill') return () => drawCalls.push(prop);
+      return () => {};
+    },
+    set() { return true; },
+  });
+  game.drawCrabClaw(ctx, 300, 300, 40, '#c87a4a', Math.PI / 2, 0);
+  assert.deepEqual(drawCalls, [], 'expected no drawing calls at all when swing is 0');
+});
+
 test('drawCenteredSpriteNatural/drawAnimatedCenteredSprite report "not drawn" (false) rather than throwing when a sprite/animation frame is not loaded or not registered', () => {
   const game = loadFullGameContext();
   const ctx = makeNoopCtx();
