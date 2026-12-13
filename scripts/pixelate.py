@@ -21,6 +21,11 @@ Examples:
   # palette (snaps every pixel to the closest listed color).
   python scripts/pixelate.py raw_assets/sand.jpeg --pixel-size 12 \\
       --palette "#d8c389,#c9ab6e,#a9895a,#8a6b42" -o sprites/decor/sand.png
+
+  # Same, but made to tile cleanly first (no repeat seam when drawn as a
+  # ctx.createPattern background).
+  python scripts/pixelate.py raw_assets/sand.jpeg --crop 0,0,512,512 \\
+      --seamless --pixel-size 8 --colors 6 -o sprites/terrain/sand-castle-tile.png
 """
 
 import argparse
@@ -129,6 +134,51 @@ def snap_to_palette(image, palette):
     return Image.fromarray(out, 'RGBA')
 
 
+# Makes an image tile seamlessly via the standard "offset + mirror blend"
+# technique: roll the image by half its own width/height (wraparound) so
+# the original edges -- which don't match each other at all -- land in
+# the middle as a visible cross-shaped seam instead, then cross-fade each
+# side of that seam with its own mirror image, strongest right at the
+# seam and fading out over `blend_frac` of the image's size. This blends
+# real texture detail into the seam band (not a flat gradient smear),
+# so it still reads as the same photo, just without a hard edge where
+# the tile repeats. Direct follow-up request: "fix the sand tile seam so
+# it tiles cleanly."
+def make_seamless(image, blend_frac=0.15):
+    image = image.convert('RGBA')
+    w, h = image.size
+    arr = np.array(image).astype(np.float64)
+
+    shifted = np.roll(arr, shift=w // 2, axis=1)
+    shifted = np.roll(shifted, shift=h // 2, axis=0)
+    cx, cy = w // 2, h // 2
+
+    out = shifted.copy()
+    band_w = max(1, int(w * blend_frac))
+    for d in range(1, band_w + 1):
+        weight = (band_w - d) / band_w  # 1 right at the seam, fading to 0 at the band's outer edge
+        col_a = (cx - d) % w
+        col_b = (cx + d) % w
+        a = shifted[:, col_a].copy()
+        b = shifted[:, col_b].copy()
+        out[:, col_a] = a * (1 - weight / 2) + b * (weight / 2)
+        out[:, col_b] = b * (1 - weight / 2) + a * (weight / 2)
+
+    shifted = out
+    out = shifted.copy()
+    band_h = max(1, int(h * blend_frac))
+    for d in range(1, band_h + 1):
+        weight = (band_h - d) / band_h
+        row_a = (cy - d) % h
+        row_b = (cy + d) % h
+        a = shifted[row_a, :].copy()
+        b = shifted[row_b, :].copy()
+        out[row_a, :] = a * (1 - weight / 2) + b * (weight / 2)
+        out[row_b, :] = b * (1 - weight / 2) + a * (weight / 2)
+
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), 'RGBA')
+
+
 # Dynamic (not pre-defined) palette: lets Pillow's own median-cut quantizer
 # pick N colors, but only looking at pixels that are actually opaque --
 # otherwise a sprite sheet's transparent background (often the single most
@@ -148,7 +198,7 @@ def quantize_dynamic(image, colors):
     return snap_to_palette(image, [tuple(c) for c in unique_colors])
 
 
-def pixelate(image, *, crop=None, trim=False, pixel_size=None, out_size=None, palette=None, colors=None, alpha_threshold=128, soft_alpha=False, chroma_key_color=None, chroma_tolerance=30):
+def pixelate(image, *, crop=None, trim=False, pixel_size=None, out_size=None, palette=None, colors=None, alpha_threshold=128, soft_alpha=False, chroma_key_color=None, chroma_tolerance=30, seamless=False, seamless_blend=0.15):
     image = image.convert('RGBA')
 
     if crop:
@@ -157,6 +207,13 @@ def pixelate(image, *, crop=None, trim=False, pixel_size=None, out_size=None, pa
 
     if chroma_key_color is not None:
         image, _ = chroma_key(image, None if chroma_key_color == 'auto' else chroma_key_color, chroma_tolerance)
+
+    # Runs on the full-detail crop, before trim/resize/palette -- blending
+    # real texture at full resolution looks far better than blending
+    # already-blocky pixelated output, and the seam band gets quantized
+    # down naturally along with everything else afterward.
+    if seamless:
+        image = make_seamless(image, seamless_blend)
 
     if trim:
         image = trim_to_content(image)
@@ -208,6 +265,8 @@ def main():
     parser.add_argument('--palette', type=parse_palette, help='comma-separated hex colors (e.g. "#d8c389,#8a6b42") -- every opaque pixel snaps to its nearest match')
     parser.add_argument('--alpha-threshold', type=int, default=128, help='alpha values below this become fully transparent, at/above become fully opaque (default 128)')
     parser.add_argument('--soft-alpha', action='store_true', help='keep smooth/partial edge transparency instead of snapping alpha to fully on/off')
+    parser.add_argument('--seamless', action='store_true', help='make the (cropped) image tile cleanly via an offset+mirror-blend seam fix, before resizing/palette-snapping')
+    parser.add_argument('--seamless-blend', type=float, default=0.15, help='how much of the image width/height the seam blend band covers, 0-0.5 (default 0.15)')
     args = parser.parse_args()
 
     if args.pixel_size and args.out_size:
@@ -231,6 +290,8 @@ def main():
         soft_alpha=args.soft_alpha,
         chroma_key_color=args.chroma_key_color,
         chroma_tolerance=args.chroma_tolerance,
+        seamless=args.seamless,
+        seamless_blend=args.seamless_blend,
     )
 
     if args.grid:
