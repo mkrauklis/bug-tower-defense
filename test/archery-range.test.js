@@ -86,19 +86,23 @@ test('buildOpenFieldRoute never crosses a hay bale by less than the requested cl
   });
 });
 
-test('MAP_ROSTERS.archery reuses FOREST_ROSTER, so Sandbox\'s spawn palette on this map is never empty', () => {
+test('MAP_ROSTERS has no \'archery\' entry, so getActiveRoster falls back to the Tide roster, and Sandbox\'s spawn palette is never empty', () => {
   const game = loadGameContext();
-  assert.equal(game.MAP_ROSTERS.archery, game.FOREST_ROSTER);
+  assert.equal(game.MAP_ROSTERS.archery, undefined);
 
   game.setActiveMap(game.MAP_TYPES.archeryRange);
-  assert.equal(game.getActiveRoster(), game.FOREST_ROSTER);
+  assert.equal(game.getActiveRoster(), game.TIDE_ROSTER);
 });
 
-test('getAllSpawnableEnemyKeys lists exactly Deep Forest\'s own roster once the Archery Range is active', () => {
+test('getAllSpawnableEnemyKeys lists every roster\'s own keys combined once the Archery Range is active', () => {
   const game = loadFullGameContext();
-  game.setActiveMap(game.MAP_TYPES.deepForest);
-  const forestKeys = game.getAllSpawnableEnemyKeys();
+  game.setActiveMap(game.MAP_TYPES.sandCastle);
+  const tideKeys = game.getAllSpawnableEnemyKeys();
 
   game.setActiveMap(game.MAP_TYPES.archeryRange);
-  assert.deepEqual(game.getAllSpawnableEnemyKeys(), forestKeys);
+  // Only one roster exists right now (Tide), so this is currently
+  // identical to Sand Castle's own keys — but it's driven by iterating
+  // every MAP_ROSTERS entry (isEveryEnemyTerrain), not hardcoded to Tide,
+  // so it stays correct if a second roster is ever added.
+  assert.deepEqual(game.getAllSpawnableEnemyKeys(), tideKeys);
 });

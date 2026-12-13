@@ -24,7 +24,7 @@ function makeTestEnemy(overrides) {
 
 test('a non-ray attack does not damage its target at fire time', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   tower.x = 500;
   tower.y = 320;
 
@@ -39,7 +39,7 @@ test('a non-ray attack does not damage its target at fire time', () => {
 
 test('damage applies once the projectile has had time to travel', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   tower.x = 500;
   tower.y = 320;
 
@@ -55,7 +55,7 @@ test('damage applies once the projectile has had time to travel', () => {
 
 test('a target killed mid-flight makes the projectile fizzle (no extra damage)', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   tower.x = 500;
   tower.y = 320;
 
@@ -72,7 +72,7 @@ test('a target killed mid-flight makes the projectile fizzle (no extra damage)',
 
 test('a target that drifts far from the aimed-at point is missed', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   tower.x = 500;
   tower.y = 320;
 
@@ -88,7 +88,7 @@ test('a target that drifts far from the aimed-at point is missed', () => {
 
 test('a small drift within tolerance still lands', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   tower.x = 500;
   tower.y = 320;
 
@@ -102,14 +102,16 @@ test('a small drift within tolerance still lands', () => {
   assert.equal(target.health, 1000 - tower.stats.damage);
 });
 
+// No tower currently has attackType 'ray' (Crab's 3 paths are all
+// projectile-based), so this sets it directly rather than through
+// purchaseUpgrade — still exercises the same generic
+// `tower.attackType === 'ray'` branch in updateTowerAttack (game.js).
 test('a ray attack still hits instantly and spawns no projectile', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   tower.x = 500;
   tower.y = 320;
-  game.purchaseUpgrade(tower, 0); // Glare
-  game.purchaseUpgrade(tower, 0); // Precision Rays -> attackType 'ray'
-  assert.equal(tower.attackType, 'ray');
+  tower.attackType = 'ray';
 
   const target = makeTestEnemy({ x: 650, y: 320 });
   game.getActiveEnemies().push(target);

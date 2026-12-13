@@ -87,8 +87,8 @@ test('renderUpgradePaths never throws for an unselected tower, a freshly placed 
   assert.doesNotThrow(() => game.renderUpgradePaths(ctx, 0, 280, 0));
 
   // A freshly placed tower, nothing bought yet.
-  const sunflower = game.createTower('sunflower', 100, 100);
-  game.setSelectedTower(sunflower);
+  const crab = game.createTower('crab', 100, 100);
+  game.setSelectedTower(crab);
   assert.doesNotThrow(() => game.renderUpgradePaths(ctx, 0, 280, 0));
 
   // Every real tower type, each with a couple of tiers bought on its own
@@ -114,13 +114,13 @@ test('a tower locked into one path still renders its other (locked-out) paths wi
   const ctx = new Proxy({}, { get: () => () => {} });
   game.setMoney(1000000);
 
-  const rose = game.createTower('rose', 150, 150);
-  game.setSelectedTower(rose);
-  const costBefore = game.TOWER_TYPES.rose.upgradePaths[0].upgrades[0].cost;
-  game.purchaseUpgrade(rose, 0, 0); // locks Rose into Thorn Path (index 0)
-  const costAfter = game.TOWER_TYPES.rose.upgradePaths[0].upgrades[0].cost;
+  const crab = game.createTower('crab', 150, 150);
+  game.setSelectedTower(crab);
+  const costBefore = game.TOWER_TYPES.crab.upgradePaths[0].upgrades[0].cost;
+  game.purchaseUpgrade(crab, 0, 0); // locks Crab into Molt Path (index 0)
+  const costAfter = game.TOWER_TYPES.crab.upgradePaths[0].upgrades[0].cost;
 
-  assert.equal(rose.chosenPath, 0);
+  assert.equal(crab.chosenPath, 0);
   assert.equal(costBefore, costAfter); // the theming pass never touches cost data
   assert.doesNotThrow(() => game.renderUpgradePaths(ctx, 0, 280, 0));
 });

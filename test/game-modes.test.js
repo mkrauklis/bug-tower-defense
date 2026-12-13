@@ -32,17 +32,17 @@ test('the game boots into the menu, not straight into gameplay', () => {
   assert.deepEqual(game.getActiveEnemies(), []); // no auto-spawned wave before a mode is chosen
 });
 
-test('startGame switches to playing, resets run state, and spawns round 1 (Deep Forest\'s Ant) for a real mode', () => {
+test('startGame switches to playing, resets run state, and spawns round 1 (Tide\'s Surface Water) for a real mode', () => {
   const game = loadFullGameContext();
   game.startGame('medium');
 
   assert.equal(game.getGameState(), 'playing');
   assert.equal(game.getCurrentMode(), game.GAME_MODES.medium);
   assert.equal(game.getRound(), 1);
-  assert.equal(game.getMoney(), 50);
+  assert.equal(game.getMoney(), game.STARTING_MONEY);
   assert.deepEqual(game.getTowers(), []);
   assert.ok(game.getActiveEnemies().length > 0);
-  assert.equal(game.getActiveEnemies()[0].enemyKey, 'ant'); // Deep Forest is the default active map
+  assert.equal(game.getActiveEnemies()[0].enemyKey, 'surfaceWater'); // Sand Castle is the default active map
 });
 
 test('startGame(sandbox) spawns nothing automatically', () => {
@@ -71,62 +71,27 @@ test('applyModeToWaveComposition never rounds health down to 0', () => {
   assert.ok(result.health >= 1);
 });
 
-// Armored beetles (direct request) appear in this list too — between the
-// roster's own types and its boss keys, same position
-// generateWave()/getUnlockedEnemyTypes() build them in — but only on
-// terrains whose own native roster already has a beetle-family enemy
-// (Deep Forest included, Marshland not — see ARMORED_BEETLE_TERRAINS'
-// own comment in enemies.js, narrowed from "every map" by a later direct
-// request relayed from the peer session). See armor-mechanic.test.js for
-// dedicated coverage of that mechanic; these two just confirm the per-map
-// roster listing itself still works with them folded in (or correctly
-// left out).
-const ARMORED_BEETLE_KEYS = ['carapaceBeetle', 'ironshellBeetle', 'titanBeetle'];
-
-// Snakes (direct request) are Deep Forest's own tier-3 roster, so they
-// only appear in that map's own listing, between its tier-2 types and the
-// shared armored beetles — same "roster.orderTier3" slot every other map's
-// (currently-empty) tier-3 list already had room for.
-const DEEP_FOREST_SNAKE_KEYS = ['gardenerSnake', 'bananaSnake', 'armoredSnake', 'anaconda'];
-
-test('getAllSpawnableEnemyKeys lists the active map\'s own roster — Deep Forest by default', () => {
+test('getAllSpawnableEnemyKeys lists the active map\'s own roster — Tide by default (Sand Castle)', () => {
   const game = loadFullGameContext();
   assert.deepEqual(game.getAllSpawnableEnemyKeys(), [
-    'ant', 'fireAnt', 'armoredAnt',
-    'babyBeetle', 'dungBeetle', 'tigerBeetle',
-    ...DEEP_FOREST_SNAKE_KEYS,
-    ...ARMORED_BEETLE_KEYS,
-    'forest-boss-tier-1', 'forest-boss-tier-2',
-  ]);
-});
-
-test('getAllSpawnableEnemyKeys switches to Marshland\'s roster once that\'s the active map, with no armored beetles (Marshland has no native beetle enemy of its own)', () => {
-  const game = loadFullGameContext();
-  game.setActiveMap(game.MAP_TYPES.marshland);
-  assert.deepEqual(game.getAllSpawnableEnemyKeys(), [
-    'tadpole', 'froglet', 'frogLarva',
-    'appleSnail', 'slug', 'assassinSnail',
-    'piranha', 'arowana', 'redtailCatfish',
-    'marsh-boss-tier-1', 'marsh-boss-tier-2', 'marsh-boss-tier-3',
+    'surfaceWater', 'epipelagicWater', 'mesopelagicWater',
+    'sandCastle-boss-tier-1',
   ]);
 });
 
 test('getSpawnEntryForEnemyKey resolves the active map\'s own regular enemies and bosses, null for an unknown key', () => {
   const game = loadFullGameContext();
 
-  const ant = game.getSpawnEntryForEnemyKey('ant');
-  assert.equal(ant.name, 'Ant');
-  assert.equal(ant.isBoss, false);
+  const surfaceWater = game.getSpawnEntryForEnemyKey('surfaceWater');
+  assert.equal(surfaceWater.name, 'Surface Water');
+  assert.equal(surfaceWater.isBoss, false);
 
-  const queen = game.getSpawnEntryForEnemyKey('forest-boss-tier-1');
-  assert.equal(queen.name, 'Queen Ant');
-  assert.equal(queen.isBoss, true);
+  const rogueWave = game.getSpawnEntryForEnemyKey('sandCastle-boss-tier-1');
+  assert.equal(rogueWave.name, 'Rogue Wave');
+  assert.equal(rogueWave.isBoss, true);
 
   assert.equal(game.getSpawnEntryForEnemyKey('not-a-real-key'), null);
-  assert.equal(game.getSpawnEntryForEnemyKey('forest-boss-tier-99'), null);
-  // Marshland's own boss key isn't resolvable while Deep Forest is active —
-  // the terrain prefix is exactly what keeps the two maps' rosters apart.
-  assert.equal(game.getSpawnEntryForEnemyKey('marsh-boss-tier-1'), null);
+  assert.equal(game.getSpawnEntryForEnemyKey('sandCastle-boss-tier-99'), null);
 });
 
 test('spawnSingleEnemy appends one enemy without clearing what\'s already alive', () => {

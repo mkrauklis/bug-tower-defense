@@ -60,20 +60,21 @@ test('a real Barks purchase persists across sessions the same way', () => {
   assert.equal(sessionTwo.isBarksItemUnlocked('fertilizer'), false);
 });
 
-test('Barks awards scale by the map\'s own Easy/Medium/Hard difficulty tier, interpolated as specified', () => {
+test('Barks awards scale by the map\'s own Easy/Medium/Hard difficulty tier — only Sand Castle (Medium, 35) is a real entry now', () => {
   const game = loadFullGameContext();
-  // Easy (Deep Forest only) = 10, Hard (ocean/tundra/volcano/deepSea) = 100,
-  // Medium (marsh/desert/caves) interpolated in between, Hollow Event set a
-  // notch above the hardest regular map.
-  assert.equal(game.getBarksAwardForTerrain('forest'), 10);
-  assert.equal(game.getBarksAwardForTerrain('marsh'), game.getBarksAwardForTerrain('desert'));
-  assert.equal(game.getBarksAwardForTerrain('desert'), game.getBarksAwardForTerrain('caves'));
-  assert.ok(game.getBarksAwardForTerrain('marsh') > 10 && game.getBarksAwardForTerrain('marsh') < 100);
-  ['ocean', 'tundra', 'volcano', 'deepSea'].forEach((terrain) => {
-    assert.equal(game.getBarksAwardForTerrain(terrain), 100);
-  });
-  assert.ok(game.getBarksAwardForTerrain('hollow') >= game.getBarksAwardForTerrain('ocean'));
+  // Water rework (map.js's Sand Castle rework) collapsed every old
+  // per-biome BARKS_AWARD_BY_TERRAIN entry down to this one. Bug fix
+  // (flagged by the test-cleanup pass): this table used to still carry
+  // every deleted terrain's own entry (forest/marsh/desert/caves/ocean/
+  // tundra/volcano/deepSea/hollow/blizzard) — none of them matched any
+  // real map anymore, so getBarksAwardForTerrain() was silently falling
+  // through to its own `|| 0` default and awarding 0 Barks on the only
+  // map left in the game.
+  assert.equal(game.getBarksAwardForTerrain('sandCastle'), 35);
   assert.equal(game.getBarksAwardForTerrain('not-a-real-terrain'), 0);
+  // Archery Range (Sandbox's own testing map) is intentionally absent —
+  // Sandbox has no round-50 "clear" condition to award for.
+  assert.equal(game.getBarksAwardForTerrain('archery'), 0);
 });
 
 test('purchaseBarksItem refuses when unaffordable or already owned, and deducts/unlocks correctly when it succeeds', () => {
@@ -96,7 +97,7 @@ test('purchaseBarksItem refuses when unaffordable or already owned, and deducts/
 
 test('reaching round 50 with a clear board in an ordinary (Medium) run awards Barks for that map\'s terrain exactly once, without ending the run', () => {
   const game = loadFullGameContext();
-  game.setSelectedMap(game.MAP_TYPES.deepForest);
+  game.setSelectedMap(game.MAP_TYPES.sandCastle);
   game.startGame('medium');
   game.setAutoContinue(true);
   game.setBarks(0);
@@ -111,35 +112,35 @@ test('reaching round 50 with a clear board in an ordinary (Medium) run awards Ba
   assert.equal(game.getGameState(), 'playing');
   assert.ok(game.getRound() > 50);
 
-  // But Barks for Deep Forest's own (Easy) terrain were granted exactly
+  // But Barks for Sand Castle's own (Medium) terrain were granted exactly
   // once along the way, not once per frame the board happened to be empty.
-  assert.equal(game.getBarks(), game.getBarksAwardForTerrain('forest'));
-  assert.equal(game.getBarks(), 10);
+  assert.equal(game.getBarks(), game.getBarksAwardForTerrain('sandCastle'));
+  assert.equal(game.getBarks(), 35);
 
   // A few more clear-board frames at an even later round must not re-award.
   game.getActiveEnemies().length = 0;
   game.update(1 / 60);
   game.update(1 / 60);
-  assert.equal(game.getBarks(), 10);
+  assert.equal(game.getBarks(), 35);
 });
 
 test('starting a new run resets the per-run Barks-award guard, so a second run can earn Barks again', () => {
   const game = loadFullGameContext();
-  game.setSelectedMap(game.MAP_TYPES.deepForest);
+  game.setSelectedMap(game.MAP_TYPES.sandCastle);
   game.startGame('medium');
   game.setBarks(0);
-  assert.equal(game.awardLevelCompleteBarks(), 10);
+  assert.equal(game.awardLevelCompleteBarks(), 35);
   assert.equal(game.awardLevelCompleteBarks(), 0, 'same run — already awarded');
 
   game.startGame('medium'); // a fresh run
   assert.equal(game.getBarksAwardedThisRun(), false);
-  assert.equal(game.awardLevelCompleteBarks(), 10, 'a new run can earn Barks again');
-  assert.equal(game.getBarks(), 20);
+  assert.equal(game.awardLevelCompleteBarks(), 35, 'a new run can earn Barks again');
+  assert.equal(game.getBarks(), 70);
 });
 
 test('Sandbox never awards Barks, even at round 50 with an empty board', () => {
   const game = loadFullGameContext();
-  game.setSelectedMap(game.MAP_TYPES.deepForest);
+  game.setSelectedMap(game.MAP_TYPES.sandCastle);
   game.setBarks(0);
 
   game.startGame('sandbox');
@@ -148,9 +149,13 @@ test('Sandbox never awards Barks, even at round 50 with an empty board', () => {
   assert.equal(game.getBarks(), 0);
 });
 
-test('clearing The Hollow Event\'s round 50 awards Barks for its own (above-hardest) terrain and records the amount on stageCompleteStats', () => {
+test('clearing round 50 in Adventure mode awards Barks for its own map terrain and records the amount on stageCompleteStats', () => {
   const game = loadFullGameContext();
-  game.setSelectedMap(game.MAP_TYPES.theHollowEvent);
+  // Adventure mode's own round-50 stageComplete trigger
+  // (GAME_MODES.adventure.adventureRoundCap) is mode-based, not tied to
+  // any specific map — see update()'s own adventureRoundCap check — so
+  // the real Sand Castle map works here directly.
+  game.setSelectedMap(game.MAP_TYPES.sandCastle);
   game.startGame('adventure');
   game.setAutoContinue(true);
   game.setBarks(0);
@@ -165,7 +170,7 @@ test('clearing The Hollow Event\'s round 50 awards Barks for its own (above-hard
   game.update(1 / 60);
 
   assert.equal(game.getGameState(), 'stageComplete');
-  const expectedAward = game.getBarksAwardForTerrain('hollow');
+  const expectedAward = game.getBarksAwardForTerrain('sandCastle');
   assert.equal(game.getBarks(), expectedAward);
   assert.equal(game.getStageCompleteStats().barksAwarded, expectedAward);
 });
@@ -336,7 +341,7 @@ test('clicking the ability arms targeting mode; clicking a placed tower applies 
   game.setBarks(100);
   assert.equal(game.purchaseBarksItem('fertilizer'), true);
 
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   tower.x = 200;
   tower.y = 200;
   game.getTowers().push(tower);
@@ -358,7 +363,7 @@ test('Fertilizer refuses to re-activate while on its own cooldown, then works ag
   game.purchaseBarksItem('fertilizer');
   const startRound = game.getRound();
 
-  const towerA = game.createTower('sunflower');
+  const towerA = game.createTower('crab');
   towerA.x = 200;
   towerA.y = 200;
   game.getTowers().push(towerA);
@@ -379,7 +384,7 @@ test('Fertilizer refuses to re-activate while on its own cooldown, then works ag
   assert.equal(game.getFertilizerCooldownRoundsRemaining(), 0);
   assert.equal(game.canActivateFertilizer(), true);
 
-  const towerB = game.createTower('sunflower');
+  const towerB = game.createTower('crab');
   towerB.x = 300;
   towerB.y = 300;
   game.getTowers().push(towerB);
@@ -394,7 +399,7 @@ test("Pesticide's and Fertilizer's cooldowns are fully independent — activatin
   game.purchaseBarksItem('pesticide');
   game.purchaseBarksItem('fertilizer');
 
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   tower.x = 200;
   tower.y = 200;
   game.getTowers().push(tower);
@@ -414,7 +419,7 @@ test('clicking empty ground while targeting cancels it without applying the buff
   game.startGame('sandbox');
   game.setBarks(100);
   game.purchaseBarksItem('fertilizer');
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   tower.x = 200;
   tower.y = 200;
   game.getTowers().push(tower);
@@ -445,9 +450,9 @@ test('picking a shop item cancels Fertilizer targeting, and vice versa — the t
 
   game.activateRegion({ id: 'ability:fertilizer' });
   assert.equal(game.getFertilizerTargeting(), true);
-  game.activateRegion({ id: 'shop:sunflower', data: game.SHOP_ITEMS.find((i) => i.typeKey === 'sunflower') });
+  game.activateRegion({ id: 'shop:crab', data: game.SHOP_ITEMS.find((i) => i.typeKey === 'crab') });
   assert.equal(game.getFertilizerTargeting(), false);
-  assert.equal(game.getSelectedShopItem(), game.SHOP_ITEMS.find((i) => i.typeKey === 'sunflower'));
+  assert.equal(game.getSelectedShopItem(), game.SHOP_ITEMS.find((i) => i.typeKey === 'crab'));
 
   game.activateRegion({ id: 'ability:fertilizer' });
   assert.equal(game.getSelectedShopItem(), null, 'arming Fertilizer targeting must drop any in-progress tower placement');
@@ -456,7 +461,7 @@ test('picking a shop item cancels Fertilizer targeting, and vice versa — the t
 test('an active Fertilizer buff speeds up the real attack cadence by exactly 25%, stacking with (not overriding) a Mushroom aura', () => {
   const game = loadFullGameContext();
   game.startGame('sandbox');
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   tower.x = 200;
   tower.y = 200;
   game.getTowers().push(tower);
@@ -487,7 +492,7 @@ test('an active Fertilizer buff speeds up the real attack cadence by exactly 25%
 test('the buff expires after its own 10-round window, using the live round counter directly (works the same in every mode)', () => {
   const game = loadFullGameContext();
   game.startGame('medium');
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   game.getTowers().push(tower);
 
   game.applyFertilizer(tower); // applied at round 1
@@ -502,7 +507,7 @@ test('the buff expires after its own 10-round window, using the live round count
 
 test('a tower with no Fertilizer ever applied is simply never active, with no crash reading its (absent) expiry', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   assert.equal(game.isFertilizerActive(tower), false);
 });
 
@@ -528,7 +533,7 @@ test('renderUI and the Selected Tower panel show the Fertilizer buff line once a
   );
 
   game.startGame('medium');
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   game.getTowers().push(tower);
   game.setSelectedTower(tower);
   assert.doesNotThrow(() => game.renderUI(ctx));
@@ -591,128 +596,4 @@ test('every real Barks Shop item has its own themed icon, and an unknown key sti
   assert.doesNotThrow(() => game.drawBarksShopItemIcon(ctx, 'pesticide', 0, 0, 48));
   assert.doesNotThrow(() => game.drawBarksShopItemIcon(ctx, 'fertilizer', 0, 0, 48));
   assert.doesNotThrow(() => game.drawBarksShopItemIcon(ctx, 'not-a-real-item', 0, 0, 48));
-});
-
-// --- Booming Bananas' own Barks Shop card (direct follow-up request) -----
-// "make Booming Bananas purchasable from the Barks Shop, as an item card...
-// instead of (or in addition to) however it's currently exposed in the
-// build/placement UI." Judgment call (flagged back per the request's own
-// ask): rather than inventing a second "buy then place" flow for a screen
-// that isn't shown mid-run, this Barks card is a permanent UNLOCK — same
-// one-time-purchase shape as Pesticide/Fertilizer — that gates whether
-// Booming Bananas shows up as a tile in the existing in-run build-shop
-// panel at all (see getVisibleShopItems()); the actual placement flow
-// itself (SHOP_ITEMS entry, $25 cash cost, click-to-place) is completely
-// untouched — see test/booming-bananas.test.js for all of that, and its
-// own "the Barks unlock gates visibility only" test below confirming the
-// placement API itself was never touched by this gate.
-
-test('Booming Bananas is a real Barks Shop item, same shape as Pesticide/Fertilizer, distinct from its own $25 cash cost', () => {
-  const game = loadFullGameContext();
-  const item = game.BARKS_SHOP_ITEMS.find((i) => i.key === 'boomingBananas');
-  assert.ok(item, 'must be a real Barks Shop entry');
-  assert.equal(item.name, 'Booming Bananas');
-  assert.equal(typeof item.cost, 'number');
-  assert.notEqual(item.cost, game.SHOP_ITEMS.find((i) => i.typeKey === 'boomingBananas').cost, 'a distinct Barks price, not its $25 cash cost');
-});
-
-test("getVisibleShopItems hides Booming Bananas' build-shop tile until its own Barks unlock is bought, then shows it", () => {
-  const game = loadFullGameContext();
-  assert.equal(game.getVisibleShopItems().some((i) => i.typeKey === 'boomingBananas'), false, 'locked by default');
-  // Thorns is also its own, separately-gated item now (see its own test
-  // block below) — compare the relative change this one purchase causes
-  // rather than an absolute count, so this test doesn't need to know how
-  // many OTHER items happen to be Barks-gated right now.
-  const visibleBefore = game.getVisibleShopItems().length;
-
-  game.setBarks(game.BARKS_SHOP_ITEMS.find((i) => i.key === 'boomingBananas').cost);
-  game.purchaseBarksItem('boomingBananas');
-  assert.equal(game.getVisibleShopItems().some((i) => i.typeKey === 'boomingBananas'), true);
-  assert.equal(game.getVisibleShopItems().length, visibleBefore + 1);
-});
-
-test("the build-shop panel's own render loop draws from getVisibleShopItems(), not raw SHOP_ITEMS, so it draws fine with the tile count changing mid-run", () => {
-  const game = loadFullGameContext();
-  const ctx = new Proxy({}, { get: () => () => {} });
-  game.startGame('medium');
-
-  assert.doesNotThrow(() => game.renderUI(ctx));
-
-  game.setBarks(50);
-  game.purchaseBarksItem('boomingBananas');
-  assert.doesNotThrow(() => game.renderUI(ctx), 'must still draw fine once a new tile is unlocked mid-run');
-});
-
-test("the Barks unlock gates the build-shop panel's own visibility only — the real placement API (setSelectedShopItem/handleCanvasTap) was never touched by this gate, same as before this feature existed", () => {
-  const game = loadFullGameContext();
-  game.startGame('sandbox');
-  game.setMoney(1000);
-  // Deliberately NOT unlocked via Barks — confirms SHOP_ITEMS/placement
-  // itself has no new gate of its own; only the build-shop panel's own
-  // render loop (getVisibleShopItems) does.
-  assert.equal(game.isBarksItemUnlocked('boomingBananas'), false);
-
-  const item = game.SHOP_ITEMS.find((i) => i.typeKey === 'boomingBananas');
-  game.setSelectedShopItem(item);
-  game.handleCanvasTap(300, 300);
-  assert.equal(game.getTowers().length, 1);
-  assert.equal(game.getTowers()[0].type, 'boomingBananas');
-});
-
-// --- Thorns' own Barks Shop card (direct follow-up request) --------------
-// "Same treatment as Booming Bananas: Thorns should also be a Barks Shop
-// item... Use your judgment on the Barks unlock cost — consistent with
-// whatever tier/cost you gave Booming Bananas' unlock. Keep Thorns' own
-// mechanics... unchanged, this is just about adding the shop gate/entry
-// point." Same exact shape as the Booming Bananas block above — a
-// permanent unlock gating getVisibleShopItems(), same 50 Barks cost
-// tier — so this section mirrors that one's own tests line for line,
-// just against 'thorns'. See test/thorns.test.js for the mechanics
-// (trigger radius, damage, placement rules) themselves, all untouched.
-
-test('Thorns is a real Barks Shop item, same shape as Booming Bananas, distinct from its own $25 cash cost', () => {
-  const game = loadFullGameContext();
-  const item = game.BARKS_SHOP_ITEMS.find((i) => i.key === 'thorns');
-  assert.ok(item, 'must be a real Barks Shop entry');
-  assert.equal(item.name, 'Thorns');
-  assert.equal(typeof item.cost, 'number');
-  assert.equal(item.cost, game.BARKS_SHOP_ITEMS.find((i) => i.key === 'boomingBananas').cost, 'same Barks tier as Booming Bananas, per the request\'s own ask');
-  assert.notEqual(item.cost, game.SHOP_ITEMS.find((i) => i.typeKey === 'thorns').cost, 'a distinct Barks price, not its $25 cash cost');
-});
-
-test("getVisibleShopItems hides Thorns' build-shop tile until its own Barks unlock is bought, then shows it", () => {
-  const game = loadFullGameContext();
-  assert.equal(game.getVisibleShopItems().some((i) => i.typeKey === 'thorns'), false, 'locked by default');
-  const visibleBefore = game.getVisibleShopItems().length;
-
-  game.setBarks(game.BARKS_SHOP_ITEMS.find((i) => i.key === 'thorns').cost);
-  game.purchaseBarksItem('thorns');
-  assert.equal(game.getVisibleShopItems().some((i) => i.typeKey === 'thorns'), true);
-  assert.equal(game.getVisibleShopItems().length, visibleBefore + 1);
-});
-
-test("the Barks unlock gates Thorns' build-shop panel visibility only — the real placement API (setSelectedShopItem/handleCanvasTap) and its $25 cash cost/mechanics were never touched by this gate", () => {
-  const game = loadFullGameContext();
-  game.startGame('sandbox');
-  game.setMoney(1000);
-  // Deliberately NOT unlocked via Barks — confirms SHOP_ITEMS/placement
-  // itself has no new gate of its own; only the build-shop panel's own
-  // render loop (getVisibleShopItems) does.
-  assert.equal(game.isBarksItemUnlocked('thorns'), false);
-
-  const item = game.SHOP_ITEMS.find((i) => i.typeKey === 'thorns');
-  assert.equal(item.cost, 25, 'cash cost unchanged by this feature');
-  const moneyBefore = game.getMoney();
-  game.setSelectedShopItem(item);
-  game.handleCanvasTap(300, 300);
-  assert.equal(game.getTowers().length, 1);
-  assert.equal(game.getTowers()[0].type, 'thorns');
-  assert.equal(game.getMoney(), moneyBefore - 25);
-});
-
-test('Thorns has its own Barks Shop icon, drawing the real placed tower\'s own art, same as every other item', () => {
-  const game = loadFullGameContext();
-  const ctx = new Proxy({}, { get: () => () => {} });
-  assert.equal(typeof game.BARKS_SHOP_ICONS.thorns, 'function');
-  assert.doesNotThrow(() => game.drawBarksShopItemIcon(ctx, 'thorns', 0, 0, 48));
 });

@@ -61,14 +61,14 @@ test('the carousel index wraps around at both ends once renderMapSelect clamps i
 
 test('clicking the preview card itself (not the arrows) selects that map and starts Medium directly (the old intermediate mode-select step was removed once Horde/Sandbox left the mode picker)', () => {
   const game = loadFullGameContext();
-  game.setMapCarouselIndex(2); // Savanah, per MAP_TYPE_ORDER
+  game.setMapCarouselIndex(0); // Sand Castle, the only entry in MAP_TYPE_ORDER
   const ctx = game.getCanvas().getContext('2d');
   game.renderMapSelect(ctx);
 
   const cardRegion = game.uiHitTest(500, 300);
   game.activateRegion(cardRegion);
 
-  assert.equal(game.getSelectedMap().id, 'savanah');
+  assert.equal(game.getSelectedMap().id, 'sandCastle');
   assert.equal(game.getGameState(), 'playing');
   assert.equal(game.getCurrentMode(), game.GAME_MODES.medium);
 });

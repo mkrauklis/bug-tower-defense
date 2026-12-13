@@ -525,22 +525,21 @@ let barksUnlocks = loadBarksUnlocks();
 // below) awards, scaled by that map's existing Easy/Medium/Hard difficulty
 // tier (MAP_DIFFICULTY_MULTIPLIER, enemies.js) — keyed by terrain rather
 // than by GAME_MODES key, since the award is about which MAP was cleared,
-// not which mode it was cleared in. Deep Forest (Easy) is the floor, the
-// Hard-tier ocean/tundra/volcano/deepSea terrains the ceiling, Medium-tier
-// marsh/desert/caves interpolated between them, and hollow (The Hollow
-// Event) set a notch above the hardest regular map given its length and
-// real round-50 boss fight.
+// not which mode it was cleared in.
+//
+// Bug fix (flagged by the test-cleanup pass): every key here used to be an
+// old biome terrain (forest/marsh/desert/caves/ocean/tundra/volcano/
+// deepSea/hollow/blizzard), all deleted along with their maps (see map.js's
+// Sand Castle rework) — none of them have matched any real terrain since,
+// so getBarksAwardForTerrain() has been silently falling through to its
+// own `|| 0` default and awarding 0 Barks on the only map left in the
+// game. Replaced with just 'sandCastle', at 35 — the old Medium-tier award
+// (Marsh/Desert/Caves), matching MAP_DIFFICULTY_MULTIPLIER.sandCastle's
+// own Medium (1.3x) tier (enemies.js). Archery Range is intentionally
+// absent (falls through to 0) — Sandbox has no round-50 "clear" condition
+// to award for in the first place.
 const BARKS_AWARD_BY_TERRAIN = {
-  forest: 10,
-  marsh: 35,
-  desert: 35,
-  caves: 35,
-  ocean: 100,
-  tundra: 100,
-  volcano: 100,
-  deepSea: 100,
-  hollow: 120,
-  blizzard: 120, // same tier as Hollow Event — its own parallel round-50 event stage
+  sandCastle: 35,
 };
 
 function getBarksAwardForTerrain(terrain) {

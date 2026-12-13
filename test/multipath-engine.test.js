@@ -71,24 +71,6 @@ test('a 2-path map has exactly two paths that share the same single goal (a fork
   assert.ok(endA.x >= 0 && endA.x <= 960 && endA.y >= 0 && endA.y <= 640);
 });
 
-test('every built-in map now has its own open-field data (the rollout is complete) — their own legacy waypoint data is still kept, unused, not accidentally lost', () => {
-  const game = loadGameContext();
-  ['deepForest', 'marshland', 'savanah', 'whirlpool', 'tundra', 'volcanic', 'caves'].forEach((id) => {
-    const map = game.MAP_TYPES[id];
-    assert.equal(map.openField, true, `${id} should be open-field`);
-    assert.ok(Array.isArray(map.paths) && map.paths.length > 0, `${id} should still have its own legacy paths kept`);
-  });
-  // Savanah/Tundra/Caves were always 2-path maps even before converting;
-  // every other built-in map was always single-path.
-  assert.equal(game.MAP_TYPES.savanah.paths.length, 2);
-  assert.equal(game.MAP_TYPES.tundra.paths.length, 2);
-  assert.equal(game.MAP_TYPES.caves.paths.length, 2);
-  assert.equal(game.MAP_TYPES.deepForest.paths.length, 1);
-  assert.equal(game.MAP_TYPES.marshland.paths.length, 1);
-  assert.equal(game.MAP_TYPES.whirlpool.paths.length, 1);
-  assert.equal(game.MAP_TYPES.volcanic.paths.length, 1);
-});
-
 test('isPointOnPath blocks placement near EITHER of a 2-path map\'s two paths, not just the first', () => {
   const game = loadGameContext();
   game.setActiveMap(FAKE_TWO_PATH_MAP);
@@ -167,24 +149,3 @@ test('an enemy that reaches the end of its own path is detected as leaked, using
   assert.equal(game.getActiveEnemies().length, 0); // removed, reached the goal
 });
 
-test('Rose\'s Root Path (spawnRoseRoots) seeds roots along path B even when path A is nowhere in range', () => {
-  const game = loadFullGameContext();
-  game.setActiveMap(FAKE_TWO_PATH_MAP);
-
-  // (500, 300) sits near path B's own vertical branch leg (440,200)-
-  // (440,400) — 60px away, well within the 220px root-spawn radius — but
-  // over 220px from every point on path A's own branch (the
-  // (240,200)-(240,400) leg and its own connecting segments), outside
-  // that radius entirely. Before spawnRoseRoots() walked every path in
-  // MAP_PATHS (it used to read only the old single MAP_PATH_WAYPOINTS,
-  // i.e. path A), this exact placement would have found zero coverage
-  // and seeded no roots at all — a real regression this test guards
-  // against, not just a geometry sanity check.
-  const rose = game.createTower('rose');
-  rose.x = 500;
-  rose.y = 300;
-  const upgrade = game.purchaseUpgrade(rose, 1); // Root Path tier 1: Rooting, 3 roots
-
-  assert.equal(upgrade, true);
-  assert.equal(rose.roots.length, 3);
-});

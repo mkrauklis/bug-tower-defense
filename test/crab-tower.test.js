@@ -8,9 +8,12 @@ const { loadFullGameContext } = require('./support/loadGame');
 // at increasing size (cropped into sprites/towers/crab/tier-0.png..
 // tier-4.png — see sprites.js's SPRITE_MANIFEST and towers.js's own crab
 // comment for the full design rationale). Unlike every other tower, Crab
-// has no procedural canvas art at all: every tier is always its own
-// sprite, with a flat-circle fallback (same precedent as enemies.js's
-// drawFallbackCircle) while an image is still loading.
+// has no procedural canvas art at every tier it DOES have a sprite for;
+// Brawler/Barnacle Path's own reference sheets never became readable as
+// files, so those 2 paths fall back to drawFallbackCrabBody — a small
+// procedural crab shape (shell/legs/eye stalks), not a flat circle
+// (direct bug report: "why do the crabs just look like ball" — a plain
+// circle read as a ball, not a crab).
 //
 // Real idle/attack animation frames are a followup the user is supplying
 // separately — this also covers the generic multi-frame animation
@@ -130,7 +133,7 @@ test('CRAB_TIER_VISUAL_SIZE has exactly 5 positive, strictly increasing sizes (m
   }
 });
 
-test('a Crab tower renders without throwing at every tier (fresh placement through all 4 Molt Path upgrades), falling back to a flat circle since its sprite never finishes loading in this test harness', () => {
+test('a Crab tower renders without throwing at every tier (fresh placement through all 4 Molt Path upgrades), falling back to the procedural crab body since its sprite never finishes loading in this test harness', () => {
   const game = loadFullGameContext();
   const ctx = makeNoopCtx();
   const crab = game.createTower('crab', 300, 300);
@@ -193,6 +196,45 @@ test('drawCrabClaw draws nothing at rest (swing 0) -- direct bug report: an idle
   });
   game.drawCrabClaw(ctx, 300, 300, 40, '#c87a4a', Math.PI / 2, 0);
   assert.deepEqual(drawCalls, [], 'expected no drawing calls at all when swing is 0');
+});
+
+test('Brawler and Barnacle Path crabs render without throwing at every tier, same as Molt Path, via the drawFallbackCrabBody fallback', () => {
+  const game = loadFullGameContext();
+  const ctx = makeNoopCtx();
+
+  [1, 2].forEach((pathIndex) => {
+    const crab = game.createTower('crab', 300, 300);
+    for (let tier = 0; tier <= 4; tier += 1) {
+      assert.doesNotThrow(
+        () => game.renderTower(ctx, crab, crab.x, crab.y, 1.0),
+        `path ${pathIndex} crab at tier ${tier} threw`
+      );
+      if (tier < 4) game.purchaseUpgrade(crab, pathIndex);
+    }
+  });
+});
+
+test('drawFallbackCrabBody draws an actual crab shape (shell + legs + eye stalks), not a single flat circle -- direct bug report: "why do the crabs just look like ball"', () => {
+  const game = loadFullGameContext();
+  const shapeCalls = [];
+  const ctx = new Proxy({}, {
+    get(obj, prop) {
+      if (prop === 'measureText') return () => ({ width: 10 });
+      if (prop === 'ellipse' || prop === 'arc') return () => shapeCalls.push(prop);
+      if (prop === 'beginPath' || prop === 'stroke' || prop === 'fill' || prop === 'moveTo' || prop === 'lineTo') return () => {};
+      return () => {};
+    },
+    set() { return true; },
+  });
+
+  game.drawFallbackCrabBody(ctx, 300, 300, 40, '#b43a2a');
+
+  // A single flat-circle fallback (the old "looks like a ball" shape) would
+  // only ever call arc() once for the body and nothing else. The real
+  // fallback body draws one ellipse (the shell) plus 2 arc() calls (the eye
+  // stalk tips) -- legs are drawn as strokes, not separate shape primitives.
+  assert.equal(shapeCalls.filter((c) => c === 'ellipse').length, 1, 'expected exactly one ellipse (the shell)');
+  assert.equal(shapeCalls.filter((c) => c === 'arc').length, 2, 'expected exactly 2 arcs (the 2 eye stalk tips)');
 });
 
 test('drawCenteredSpriteNatural/drawAnimatedCenteredSprite report "not drawn" (false) rather than throwing when a sprite/animation frame is not loaded or not registered', () => {

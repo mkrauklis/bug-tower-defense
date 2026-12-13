@@ -235,8 +235,16 @@ const BASE_HEALTH_MULTIPLIER = 1.5;
 // (Medium), the same tier this file's old Marshland/Savanah/Caves maps
 // used, since the Tide roster's own stats are a first-pass baseline
 // roster, not tuned around being especially easy or brutal.
+//
+// Bug fix (flagged by the test-cleanup pass): this was keyed `tide` --
+// the Tide ROSTER's own name, not MAP_TYPES.sandCastle's actual `terrain`
+// value (map.js). Unlike MAP_ROSTERS' own lookup (getActiveRoster(),
+// above), which has an explicit `|| TIDE_ROSTER` fallback for exactly
+// this mismatch, this lookup's `?? 1` fallback silently landed on Easy
+// instead of Medium -- the only real map in the game was running one
+// difficulty tier easier than intended.
 const MAP_DIFFICULTY_MULTIPLIER = {
-  tide: 1.3, // Medium
+  sandCastle: 1.3, // Medium
 };
 
 function getRoundScaling(round) {

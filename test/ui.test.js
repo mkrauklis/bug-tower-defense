@@ -87,8 +87,8 @@ test('getCanvasPoint scales client coordinates by the canvas/CSS-size ratio', ()
 
 test('activateRegion toggles the selected shop item', () => {
   const game = loadFullGameContext();
-  const item = { typeKey: 'sunflower', name: 'Sunflower', cost: 25 };
-  const region = { id: 'shop:sunflower', data: item };
+  const item = { typeKey: 'crab', name: 'Crab', cost: 25 };
+  const region = { id: 'shop:crab', data: item };
 
   game.activateRegion(region);
   assert.equal(game.getSelectedShopItem(), item);
@@ -99,7 +99,7 @@ test('activateRegion toggles the selected shop item', () => {
 
 test('activateRegion buys the next-in-line upgrade and deducts money', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   game.setSelectedTower(tower);
   game.setMoney(1000);
 
@@ -117,7 +117,7 @@ test('activateRegion buys the next-in-line upgrade and deducts money', () => {
 
 test('activateRegion refuses an upgrade that is not next-in-line (e.g. a locked tier)', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   game.setSelectedTower(tower);
   game.setMoney(1000);
 
@@ -135,7 +135,7 @@ test('activateRegion refuses an upgrade that is not next-in-line (e.g. a locked 
 
 test('activateRegion refuses an upgrade the player cannot afford', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   game.setSelectedTower(tower);
   game.setMoney(10);
 
@@ -179,10 +179,10 @@ test('activateRegion sets game speed to whichever of the 4 discrete stops (1x-4x
 
 test('getTooltipLines describes a shop item with its name and cost', () => {
   const game = loadFullGameContext();
-  const region = { id: 'shop:sunflower', data: { typeKey: 'sunflower', name: 'Sunflower', cost: 25 } };
+  const region = { id: 'shop:crab', data: { typeKey: 'crab', name: 'Crab', cost: 25 } };
   const lines = game.getTooltipLines(region);
 
-  assert.ok(lines[0].includes('Sunflower'));
+  assert.ok(lines[0].includes('Crab'));
   assert.ok(lines.some((line) => line.includes('25')));
 });
 
@@ -230,7 +230,7 @@ test('getTooltipLines shows "Owned" instead of a cost for a bought tier', () => 
 
 test('getSellRefund is 50% of everything actually spent on the tower, rounded down', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
 
   tower.moneySpent = 25; // base purchase only
   assert.equal(game.getSellRefund(tower), 12); // floor(25 * 0.5)
@@ -241,13 +241,13 @@ test('getSellRefund is 50% of everything actually spent on the tower, rounded do
 
 test('getSellRefund is 0 for a tower with no tracked spend', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower'); // moneySpent never set
+  const tower = game.createTower('crab'); // moneySpent never set
   assert.equal(game.getSellRefund(tower), 0);
 });
 
 test('activateRegion on sell-tower removes the tower, refunds money, and deselects', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   tower.x = 100;
   tower.y = 100;
   tower.moneySpent = 25;

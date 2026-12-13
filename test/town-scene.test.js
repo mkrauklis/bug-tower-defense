@@ -83,73 +83,50 @@ test('the Town scene registers all 5 props at their real drawn positions, hit-te
   assert.equal(game.uiHitTest(width * 0.5 - 130, groundY - 60).id, 'start:archery');
 });
 
-test('the old region ids still do exactly what they did before (Play -> mapSelect, Events -> eventSelect, Barks Shop -> barksShop)', () => {
+test('the old region ids still do exactly what they did before (Play -> mapSelect, Barks Shop -> barksShop); Events/World Map are a temporary direct-launch redirect now', () => {
   const game = loadFullGameContext();
 
   game.activateRegion({ id: 'start:play' });
   assert.equal(game.getGameState(), 'mapSelect');
 
-  // Events now opens the event-select screen (two parallel event stages),
-  // rather than jumping straight into The Hollow Event's own splash screen
-  // — see test/the-blizzard-event.test.js for that screen's own coverage.
+  // Water rework (single-map pivot): the Hollow/Blizzard event stages
+  // Events used to open were removed along with every other retired
+  // biome map, so 'start:adventure' now redirects straight into Sand
+  // Castle on Medium instead — same temporary placeholder shape as
+  // 'start:worldMap' below (see activateRegion()'s own comment, game.js).
   game.activateRegion({ id: 'start:adventure' });
-  assert.equal(game.getGameState(), 'eventSelect');
+  assert.equal(game.getGameState(), 'playing');
+  assert.equal(game.getCurrentMode(), game.GAME_MODES.medium);
+  assert.equal(game.getSelectedMap(), game.MAP_TYPES.sandCastle);
 
   game.activateRegion({ id: 'start:barksShop' });
   assert.equal(game.getGameState(), 'barksShop');
 });
 
-test('clicking the Guide NPC opens the World Map, and its Back button returns to town', () => {
+test('clicking the Guide NPC (start:worldMap) also redirects straight into Sand Castle on Medium — the World Map screen itself is no longer reachable', () => {
   const game = loadFullGameContext();
 
+  // The old 8-region WORLD_MAP_REGION_LAYOUT was keyed by now-deleted
+  // biome ids and would throw instantly against Sand Castle, so this is
+  // a temporary placeholder redirect rather than a broken screen left
+  // reachable (see activateRegion()'s own comment, game.js).
   game.activateRegion({ id: 'start:worldMap' });
-  assert.equal(game.getGameState(), 'worldMap');
-
-  const ctx = makeNoopCtx();
-  assert.doesNotThrow(() => game.renderWorldMap(ctx));
-
-  game.activateRegion({ id: 'worldmap:back' });
-  assert.equal(game.getGameState(), 'menu');
-});
-
-test('the World Map renders one pin per real terrain map, and its Play buttons start Medium directly', () => {
-  const game = loadFullGameContext();
-  const ctx = makeNoopCtx();
-  game.activateRegion({ id: 'start:worldMap' });
-  game.renderWorldMap(ctx);
-
-  game.MAP_TYPE_ORDER.forEach((key) => {
-    const map = game.MAP_TYPES[key];
-    assert.doesNotThrow(() => game.getTooltipLines({ id: `worldmap:play:${map.id}`, data: { map } }));
-  });
-
-  const forest = game.MAP_TYPES.deepForest;
-  game.activateRegion({ id: `worldmap:play:${forest.id}`, data: { map: forest } });
   assert.equal(game.getGameState(), 'playing');
   assert.equal(game.getCurrentMode(), game.GAME_MODES.medium);
-  assert.equal(game.getSelectedMap(), forest);
+  assert.equal(game.getSelectedMap(), game.MAP_TYPES.sandCastle);
 });
 
 test('getMapDifficultyLabel mirrors the existing MAP_DIFFICULTY_MULTIPLIER tiers, not a second hardcoded table', () => {
   const game = loadFullGameContext();
 
-  assert.equal(game.getMapDifficultyLabel('forest').label, 'Easy');
-  assert.equal(game.getMapDifficultyLabel('marsh').label, 'Medium');
-  assert.equal(game.getMapDifficultyLabel('desert').label, 'Medium');
-  assert.equal(game.getMapDifficultyLabel('caves').label, 'Medium');
-  assert.equal(game.getMapDifficultyLabel('ocean').label, 'Hard');
-  assert.equal(game.getMapDifficultyLabel('tundra').label, 'Hard');
-  assert.equal(game.getMapDifficultyLabel('volcano').label, 'Hard');
-  assert.equal(game.getMapDifficultyLabel('deepSea').label, 'Hard');
-
-  // Every real map's terrain actually resolves to one of the 3 known
-  // tiers (guards against a future map adding a terrain key this helper
-  // doesn't recognize and silently falling through to "Easy").
-  game.MAP_TYPE_ORDER.forEach((key) => {
-    const map = game.MAP_TYPES[key];
-    const multiplier = game.MAP_DIFFICULTY_MULTIPLIER[map.terrain];
-    assert.ok(multiplier !== undefined, `${map.terrain} should be a real MAP_DIFFICULTY_MULTIPLIER key`);
-  });
+  // Bug fix (flagged by the test-cleanup pass): MAP_DIFFICULTY_MULTIPLIER
+  // used to carry only a 'tide' entry (the Tide ROSTER's own name, not
+  // any real map's terrain) — Sand Castle's own terrain ('sandCastle')
+  // was silently falling back to the default (Easy) instead of its
+  // intended Medium tier. Now keyed directly by 'sandCastle'.
+  assert.equal(game.getMapDifficultyLabel('sandCastle').label, 'Medium');
+  assert.equal(game.getMapDifficultyLabel('archery').label, 'Easy');
+  assert.equal(game.getMapDifficultyLabel('not-a-real-terrain').label, 'Easy');
 });
 
 // --- Winter follow-up (direct request, relayed from the peer session) ----
@@ -338,25 +315,16 @@ test('the shop stall is strung with real colored Christmas lights, draped along 
   });
 });
 
-test("the Guide's hat and scarf are rigged to the head: drawSunflower's own accessoryDraw hook fires inside its sway transform, not as a separately-positioned static overlay", () => {
+test('drawTownGuide renders fine, with or without a real sprite loaded', () => {
   const game = loadFullGameContext();
   const ctx = makeNoopCtx();
-
-  // drawTownGuide itself renders fine with the new hat+scarf hook wired up.
+  // Crab-game replacement: the Guide's old Sunflower-based body (with its
+  // hat/scarf rigged into drawSunflower's own accessoryDraw hook) is gone
+  // along with every other non-Crab tower's draw function (see towers.js's
+  // own TOWER_TYPES comment) — drawTownGuide now falls back to a plain
+  // procedural circle when no sprite is loaded, same convention as every
+  // other sprite-backed draw function in this file.
   assert.doesNotThrow(() => game.drawTownGuide(ctx, 100, 200, 1.23));
-
-  // The accessoryDraw hook passed into drawSunflower is actually invoked
-  // (not just accepted and ignored), and receives the real head position.
-  let received = null;
-  game.drawSunflower(ctx, 50, 60, 46, '#ffd54f', null, 0, 0, (accCtx, hx, hy, hsize) => {
-    received = { hx, hy, hsize };
-  });
-  assert.deepEqual(received, { hx: 50, hy: 60, hsize: 46 });
-
-  // Calling drawSunflower with no accessoryDraw at all (every other call
-  // site — the real Sunflower tower, its Prodigy) is still a no-op, same
-  // as before this hook existed.
-  assert.doesNotThrow(() => game.drawSunflower(ctx, 50, 60, 46, '#ffd54f', null, 0, 0));
 });
 
 // Course correction (relayed from the peer session): Horde Mode was
@@ -370,11 +338,11 @@ test('the signpost leads to mapSelect, which now starts Medium directly (no mode
   game.activateRegion({ id: 'start:play' });
   assert.equal(game.getGameState(), 'mapSelect');
 
-  const marsh = game.MAP_TYPES.marshland;
-  game.activateRegion({ id: `mapselect:${marsh.id}`, data: { map: marsh } });
+  const sandCastle = game.MAP_TYPES.sandCastle;
+  game.activateRegion({ id: `mapselect:${sandCastle.id}`, data: { map: sandCastle } });
   assert.equal(game.getGameState(), 'playing');
   assert.equal(game.getCurrentMode(), game.GAME_MODES.medium);
-  assert.equal(game.getSelectedMap(), marsh);
+  assert.equal(game.getSelectedMap(), sandCastle);
 });
 
 // Archery stand ('start:archery', new region id): Sandbox's own dedicated

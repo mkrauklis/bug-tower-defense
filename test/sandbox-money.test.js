@@ -38,19 +38,19 @@ test('a tower can be placed in Sandbox with $0 on hand', () => {
   const game = loadFullGameContext();
   game.startGame('sandbox');
   game.setMoney(0);
-  game.setSelectedShopItem({ typeKey: 'sunflower', name: 'Sunflower', cost: 25 });
+  game.setSelectedShopItem({ typeKey: 'crab', name: 'Crab', cost: 60 });
 
   game.handleCanvasTap(OFF_PATH_X, OFF_PATH_Y);
 
   assert.equal(game.getTowers().length, 1);
-  assert.equal(game.getTowers()[0].type, 'sunflower');
+  assert.equal(game.getTowers()[0].type, 'crab');
 });
 
 test('placing a tower in Medium is still refused without enough money', () => {
   const game = loadFullGameContext();
   game.startGame('medium');
   game.setMoney(0);
-  game.setSelectedShopItem({ typeKey: 'sunflower', name: 'Sunflower', cost: 25 });
+  game.setSelectedShopItem({ typeKey: 'crab', name: 'Crab', cost: 60 });
 
   game.handleCanvasTap(OFF_PATH_X, OFF_PATH_Y);
 
@@ -60,7 +60,7 @@ test('placing a tower in Medium is still refused without enough money', () => {
 test('an upgrade can be bought in Sandbox even without enough money, and real money is untouched by the cost', () => {
   const game = loadFullGameContext();
   game.startGame('sandbox');
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   game.setSelectedTower(tower);
   game.setMoney(0);
 

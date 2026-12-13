@@ -63,7 +63,7 @@ test('the Wave panel no longer lists each upcoming enemy\'s name/HP/speed', () =
 
 test('a selected tower\'s panel still shows its new Damage Dealt line alongside its other stats', () => {
   const game = loadFullGameContext();
-  const tower = game.createTower('sunflower');
+  const tower = game.createTower('crab');
   game.setSelectedTower(tower);
   tower.totalDamageDealt = 123.4;
 

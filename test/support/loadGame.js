@@ -38,7 +38,13 @@ function loadGameContext() {
     `
     globalThis.__exports = {
       TOWER_TYPES, createTower, getAvailableUpgrade, purchaseUpgrade,
-      MAP_ROSTERS, FOREST_ROSTER, MARSH_ROSTER, getActiveRoster,
+      // Water rework (direct request: "get rid of all the enemies and
+      // replace them with the water, like water TD") — every old biome
+      // roster (FOREST_ROSTER/MARSH_ROSTER/etc.) is gone, replaced by a
+      // single TIDE_ROSTER; the armored-beetle/millipede-trail/hop-cycle
+      // side systems that only existed to serve those rosters are gone
+      // too, along with their own exports below.
+      MAP_ROSTERS, TIDE_ROSTER, getActiveRoster,
       BOSS_INTERVAL, BASE_SPEED,
       isBossRound, getBossForRound, getUnlockedEnemyTypes, getRoundScaling,
       getTotalWaveSize,
@@ -48,7 +54,6 @@ function loadGameContext() {
       // test drive the actual root/armor-shred/pollen-cloud mechanics
       // directly, same convention as applyBurn/applySlow/applyFreeze above.
       applyRoot, applyArmorShred, applyPollenCloud,
-      ARMORED_BEETLE_TIERS, getUnlockedArmoredBeetleKeys, getArmoredBeetleTier,
       getAllSpawnableEnemyKeys, getSpawnEntryForEnemyKey, spawnSingleEnemy,
       MAP_PATH_WAYPOINTS, MAP_PATH_WIDTH, isPointOnPath, isPointInMagmaPool,
       // A getter, not a plain binding — MAP_PATHS (like activeEnemies
@@ -57,27 +62,10 @@ function loadGameContext() {
       // the moment a test switches maps.
       getMapPaths: () => MAP_PATHS,
       getActiveEnemies: () => activeEnemies,
-      MILLIPEDE_FAMILY_KEYS, recordTrailPoint, getTrailPointAtDistance,
-      // Anaconda-is-way-bigger follow-up: lets a test assert directly on
-      // the per-type segment-count/spacing numbers rather than only
-      // inferring them indirectly through trail-length side effects.
-      MILLIPEDE_BODY,
       // Hop/slither movement-animation pass: lets a test exercise the
       // real render dispatch directly (same "renderX never throws"
-      // pattern already used throughout this file) and check which
-      // enemy keys are opted into the hop animation.
-      renderEnemies, HOPPING_ENEMY_KEYS,
-      // Hop correction follow-up: lets a test drive the actual
-      // airborne/resting state machine directly rather than only
-      // inferring it from position deltas. enemyMovementClock is a
-      // getter (like getActiveEnemies above) since updateEnemies()
-      // reassigns it every call.
-      getHopState, HOP_PERIOD, HOP_AIRBORNE_FRACTION,
-      getEnemyMovementClock: () => enemyMovementClock,
-      // Open-field rollout, Tundra's turn: lets a test exercise the real
-      // decor-render dispatch directly, same "renderX never throws"
-      // pattern already used throughout this file.
-      renderTundraDecor,
+      // pattern already used throughout this file).
+      renderEnemies,
       MAP_TYPES, getActiveMap, setActiveMap,
       PRODIGY_BASE_TYPE, turnIntoPurpleZombie,
       // New export: lets a test actually call a specific enemy's own draw
@@ -113,10 +101,7 @@ function loadGameContext() {
       isPointOnIsland,
       getMapIslands: () => MAP_ISLANDS,
       getMapRequiresLandPlacement: () => MAP_REQUIRES_LAND_PLACEMENT,
-      // Deep Sea darkening + ambient bioluminescent fish follow-up: lets a
-      // test read the actual theme background color and the fish lanes'
-      // own deterministic data/render function directly.
-      TERRAIN_THEMES, DEEP_SEA_BIOLUM_FISH, renderDeepSeaBiolumFish,
+      TERRAIN_THEMES,
       // Archery Range reference-photo follow-up (peer-relayed): lets a
       // test read the real goal/decorative-target data and call the
       // target-drawing function directly with each face style.
@@ -331,13 +316,10 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       getAutoContinue: () => autoContinue,
       setAutoContinue: (value) => { autoContinue = value; },
       canAfford,
-      MAP_ROSTERS, FOREST_ROSTER, MARSH_ROSTER, getActiveRoster, generateWave,
+      // Water rework: every old biome roster is gone, replaced by a single
+      // TIDE_ROSTER (see loadGameContext's own comment above).
+      MAP_ROSTERS, TIDE_ROSTER, getActiveRoster, generateWave,
       listAllMaps,
-      // Anaconda-is-way-bigger follow-up: needed so a test using the full
-      // context (for spawnSingleEnemy/getActiveEnemies) can also drive
-      // recordTrailPoint directly and assert on MILLIPEDE_BODY's own
-      // per-type numbers, same as loadGameContext's lighter export above.
-      recordTrailPoint, MILLIPEDE_BODY,
       MAP_TYPES, getActiveMap, setActiveMap,
       // TERRAIN_THEMES/renderMap are new exports (Caves' own animated
       // flowing-water path effect, a direct follow-up request) — needed
@@ -349,15 +331,15 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // fillThemeBackground actually draws it) rather than only through
       // renderMap()'s own "never throws" coverage.
       buildGrainSpecks, drawGrain, GROUND_GRAIN_SPECKS, fillThemeBackground,
-      // Texture pass, part 2 (water): lets a test exercise the water-
-      // specific texture functions/data directly.
-      drawWaterShimmer, WHIRLPOOL_SHIMMER_SPECKS, PUDDLE_SHIMMER_UNIT_SPECKS,
-      drawMudPuddle, renderWhirlpoolCaustics, renderCavesPathEffects, renderMarshDecor,
       // Texture pass, part 3 (foliage/rock depth shading): lets a test
       // call applyBlobShading() directly and confirm every touched decor
       // function still renders without throwing.
-      applyBlobShading, drawMapTree, drawMapBush, drawMangrove, drawSandstoneFormation,
-      drawOceanRock, drawSnowBoulder, drawObsidianRock, drawCaveFormation, drawHollowTree, drawHollowBush,
+      applyBlobShading, drawMapTree, drawMapBush,
+      // Sand Castle map (replaces every old biome's own decor/terrain):
+      // lets a test exercise its own draw functions directly, same
+      // "renderX never throws" pattern used throughout this file.
+      drawSandCastle, renderSandCastleDecor, drawMapStarfish, drawLootPiece,
+      drawDriftwood, drawSandRipple, buildSandCastleScatter, SAND_CASTLE_DECOR,
       // Crab-game replacement: every other tower's own draw function
       // (Sunflower/Rose/Mushroom/Corpse Flower/Arctic Willow/Banana Plant/
       // Pine Tree/Booming Bananas/Thorns/the 5 Prodigies) is gone along
@@ -432,11 +414,12 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       GRAB_FLASH_DURATION, KILL_FLASH_DURATION,
       // Salix Alaxensis (Arctic Willow's Prodigy, the 5th and last one):
       // lets a test drive the actual Glacial Stomp cooldown/AoE-freeze
-      // logic directly (updateTowerStomp) and call the real draw functions,
-      // same "renderX never throws" pattern used everywhere else in this
-      // file. STOMP_FLASH_DURATION lives in towers.js, same as
+      // logic directly. drawSalixAlaxensis/drawSalixLimb themselves are
+      // gone along with every other non-Crab tower's draw function (see
+      // towers.js's own TOWER_TYPES comment), so this is data/timing-only.
+      // STOMP_FLASH_DURATION lives in towers.js, same as
       // GRAB_FLASH_DURATION/KILL_FLASH_DURATION above.
-      updateTowerStomp, STOMP_FLASH_DURATION, drawSalixAlaxensis, drawSalixLimb,
+      updateTowerStomp, STOMP_FLASH_DURATION,
       updateTowerGasCloud, GAS_CLOUD_TICK_INTERVAL,
       updateTowerAcidShot, spawnAcidProjectile, ACID_SHOT_INTERVAL,
       updateTowerGasRing, updateTowerBloom, spawnBloomAcidProjectile, BLOOM_OPEN_DURATION,
@@ -484,7 +467,7 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // raster draw helper directly, and drive the generic animation-
       // frame playback machinery built ahead of the real idle/attack
       // frames the user is supplying separately.
-      CRAB_TIER_VISUAL_SIZE, drawCenteredSpriteNatural, drawCrabClaw, getCrabSpriteKey,
+      CRAB_TIER_VISUAL_SIZE, drawCenteredSpriteNatural, drawCrabClaw, getCrabSpriteKey, drawFallbackCrabBody,
       registerAnimation, getAnimationFrameKey, getAnimationDuration, drawAnimatedCenteredSprite,
       getHoverRegion: () => hoverRegion,
       setHoverRegion: (region) => { hoverRegion = region; },
@@ -508,11 +491,6 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       isPointOnIsland,
       getMapIslands: () => MAP_ISLANDS,
       getMapRequiresLandPlacement: () => MAP_REQUIRES_LAND_PLACEMENT,
-      // Deep Sea darkening + ambient bioluminescent fish follow-up: lets a
-      // test read the fish lanes' own deterministic data/render function
-      // directly (TERRAIN_THEMES, for the background color, is already
-      // exported above).
-      DEEP_SEA_BIOLUM_FISH, renderDeepSeaBiolumFish,
       // Frog art pass (direct request, with a reference photo): lets a
       // test call the actual draw code and exercise entity creation
       // directly, same "renderX never throws" pattern already used

@@ -4,10 +4,10 @@ const { loadFullGameContext } = require('./support/loadGame');
 
 // Direct request (relayed from the peer session): the Selected Tower
 // panel's own header should read "Selected {Tower Name} Tower" once a
-// tower is actually selected (e.g. "Selected Sunflower Tower," "Selected
-// Banana Plant Tower"), substituting in that tower's real TOWER_TYPES
-// display name, rather than the generic "Selected Tower" label showing
-// regardless of what (or whether) anything is selected.
+// tower is actually selected (e.g. "Selected Crab Tower"), substituting
+// in that tower's real TOWER_TYPES display name, rather than the generic
+// "Selected Tower" label showing regardless of what (or whether) anything
+// is selected.
 
 // Same stub-ctx shape wave-panel-enemy-info.test.js already uses, just
 // recording fillText calls so these tests can assert on the panel's own
@@ -48,8 +48,7 @@ test('the Selected Tower panel header names the actual tower once one is selecte
   game.setMoney(100000);
 
   [
-    { typeKey: 'sunflower', expectedName: 'Sunflower' },
-    { typeKey: 'bananaPlant', expectedName: 'Banana Plant' },
+    { typeKey: 'crab', expectedName: 'Crab' },
   ].forEach(({ typeKey, expectedName }) => {
     const tower = game.createTower(typeKey);
     tower.x = 100;
