@@ -168,6 +168,7 @@ const FULL_LOAD_ORDER = [
   'js/map.js',
   'js/wildlife.js',
   'js/enemies.js',
+  'js/flood.js',
   'js/ui.js',
   'js/game.js',
 ];
@@ -268,6 +269,10 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // actual combined placement-ground check directly.
       isOnValidTowerGround,
       isPointInMagmaPool,
+      // Flood mechanic (flood.js): lets a test confirm the flood itself
+      // never fills/flows into an obstacle cell, the same geometry check
+      // isOnValidTowerGround above already relies on for tower placement.
+      isPointInObstacle,
       renderUI, getSellRefund,
       // Side-panel scroll (direct request: "make it so you can scroll down
       // on the side bar while in any game") — lets a test drive the scroll
@@ -313,8 +318,6 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       getAllSpawnableEnemyKeys, getSpawnEntryForEnemyKey, spawnSingleEnemy,
       getDefeatedEnemyKeys: () => [...defeatedEnemyKeys],
       recordDefeatedEnemy,
-      getAutoContinue: () => autoContinue,
-      setAutoContinue: (value) => { autoContinue = value; },
       canAfford,
       // Water rework: every old biome roster is gone, replaced by a single
       // TIDE_ROSTER (see loadGameContext's own comment above).
@@ -340,6 +343,12 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // "renderX never throws" pattern used throughout this file.
       drawSandCastle, renderSandCastleDecor, drawMapStarfish, drawLootPiece,
       drawDriftwood, drawSandRipple, buildSandCastleScatter, SAND_CASTLE_DECOR,
+      // Real-photo terrain/decor pass (scripts/pixelate.py): lets a test
+      // exercise the sprite-backed starfish draw function and the tiled
+      // sand background directly, same "renderX never throws" + "falls
+      // back correctly before its sprite loads" pattern as the Crab
+      // tower's own fallback coverage.
+      drawMapStarfishSprite, renderSandCastleBackground, SAND_CASTLE_STARFISH_SPRITE_KEYS, SAND_CASTLE_STARFISH,
       // Crab-game replacement: every other tower's own draw function
       // (Sunflower/Rose/Mushroom/Corpse Flower/Arctic Willow/Banana Plant/
       // Pine Tree/Booming Bananas/Thorns/the 5 Prodigies) is gone along
@@ -584,6 +593,19 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // drawn as the expected band stack rather than only checking
       // renderMenu() doesn't throw.
       TOWN_SKY_BANDS,
+      // Flood mechanic (core-mechanic replacement, flood.js): lets a test
+      // drive the simulation/drain/goal-damage functions directly and
+      // read the raw grid, same "call the real function, read the real
+      // state" convention as the rest of this file rather than only
+      // inferring it through update()'s side effects.
+      resetFlood, updateFlood, drainFloodInRadius, getFloodGoalDamage, getFloodSourceRate,
+      getFloodSourceCells, getFloodLevel, setFloodLevel, worldToFloodCell, getFloodCellsInRadius,
+      getWettestCellInRadius, renderFlood,
+      FLOOD_COLS, FLOOD_ROWS, FLOOD_CELL_SIZE, FLOOD_CELL_MAX, FLOOD_FLOW_THRESHOLD,
+      FLOOD_GOAL_DAMAGE_THRESHOLD, FLOOD_ROUND_DURATION, FLOOD_SHELLS_PER_DRAIN,
+      updateTowerDrain,
+      getFloodRoundTimer: () => floodRoundTimer,
+      setFloodRoundTimer: (value) => { floodRoundTimer = value; },
     };
     `,
     context

@@ -237,6 +237,11 @@ let selectedTower = null;
 
 let round = 1;
 let currentWave = [];
+// Flood mechanic's own round-advance clock (see update()'s own flood
+// branch) — seconds elapsed since `round` last ticked up. Replaces "a
+// round ends when its wave is cleared" (FLOOD_ROUND_DURATION, flood.js);
+// Sandbox never advances this at all (no rounds there either way).
+let floodRoundTimer = 0;
 
 // Starting money — same in every mode; nothing about starting money
 // differing per mode was ever asked for, so this doesn't vary. Bumped
@@ -709,9 +714,10 @@ function getFertilizerCooldownRoundsRemaining() {
 
 // `round + FERTILIZER_DURATION_ROUNDS` rather than a plain countdown
 // ticked on every round-advance call site: comparing directly against the
-// live `round` global works identically in every mode (Medium's
-// startNextRound(), even Sandbox where round never advances at all —
-// there the buff is simply permanent, the same "no real consequences"
+// live `round` global works identically in every mode (Medium's own
+// timer-driven round advance, flood.js, even Sandbox where round never
+// advances at all — there the buff is simply permanent, the same "no
+// real consequences"
 // spirit Sandbox already has elsewhere) with
 // no extra bookkeeping needed anywhere else. Starting the cooldown here
 // (rather than in activateRegion's 'ability:fertilizer' handler, which
@@ -750,8 +756,10 @@ function applyModeToWaveComposition(composition) {
 // Resets every piece of run state and starts a fresh game in the chosen
 // mode — the only place any of this state gets initialized now that it's
 // not run unconditionally at module load (the player has to pick a mode
-// on the menu first). Sandbox never auto-spawns a wave; every other mode
-// spawns round 1 immediately, same as the game always has.
+// on the menu first). Sandbox spawns no enemies up front (the player
+// spawns test enemies manually); every other mode starts a clean,
+// unflooded grid instead (flood.js's resetFlood()) — there's no "round 1
+// wave" left to spawn, the flood simply starts rising from nothing.
 function startGame(modeKey) {
   setActiveMap(selectedMap);
   currentModeKey = modeKey;
@@ -777,14 +785,11 @@ function startGame(modeKey) {
   playerHealth = PLAYER_STARTING_HEALTH;
   wildlife = createWildlifeSwarm(getActiveMap());
   panelScrollY = 0; // fresh run (or switching between the Wave/Sandbox panel shapes) starts scrolled to the top
+  floodRoundTimer = 0;
+  resetFlood(); // always cleared, even entering Sandbox -- it never fills back in there (see update()'s own mode branch), but a stale grid from a previous real-mode run has no reason to linger unread either
 
-  if (currentMode.sandbox) {
-    currentWave = [];
-    spawnWave([]); // clears activeEnemies without duplicating that logic here
-  } else {
-    currentWave = applyModeToWaveComposition(generateWave(round));
-    spawnWave(currentWave);
-  }
+  currentWave = [];
+  spawnWave([]); // clears activeEnemies -- neither Sandbox nor the flood mechanic drives real gameplay through discrete waves any more
 }
 
 // Snapshot of a couple of stats at the moment the run ended, so the Game
@@ -1287,6 +1292,42 @@ function getStrongestAuraFor(targetTower) {
     if (!bestMushroom || tower.upgradesPurchased > bestMushroom.upgradesPurchased) bestMushroom = tower;
   });
   return bestMushroom ? bestMushroom.aura : null;
+}
+
+// Flood mechanic's own per-tower update (replaces updateTowerAttack for
+// every tower outside Sandbox — see update()'s own mode branch, and
+// flood.js's header comment for the full rationale). There's no discrete
+// enemy to target/fire a projectile at any more, so a tower continuously
+// drains whatever water sits within its own range instead, at the same
+// damage/attackInterval-derived rate updateTowerAttack's projectile hits
+// always added up to ("drain it in a radius" — the explicit answer for
+// how towers fight the flood). attackFlash/attackCooldown are still
+// driven here, on the same attackInterval cadence, purely so
+// renderTower()'s existing claw-swing animation keeps playing — it has
+// no idea whether it's being fed by combat or drainage, and doesn't need
+// to. tower.totalDamageDealt (the same field the old per-hit damage
+// accumulated into, see renderSelectedTowerSection's own "Water Drained"
+// label swap) now tracks total water drained instead.
+function updateTowerDrain(tower, deltaSeconds) {
+  if (TOWER_TYPES[tower.type].consumable) return; // Booming Bananas/Thorns: no ongoing behavior either way
+  tower.attackFlash = Math.max(0, tower.attackFlash - deltaSeconds);
+  tower.attackCooldown = Math.max(0, tower.attackCooldown - deltaSeconds);
+
+  const drainPerSecond = tower.stats.damage / tower.stats.attackInterval;
+  const drained = drainFloodInRadius(tower.x, tower.y, tower.stats.range, drainPerSecond, deltaSeconds);
+  if (drained <= 0) return;
+
+  tower.totalDamageDealt += drained;
+  money += drained * FLOOD_SHELLS_PER_DRAIN;
+
+  if (tower.attackCooldown <= 0) {
+    tower.attackCooldown = tower.stats.attackInterval;
+    tower.attackFlash = ATTACK_FLASH_DURATION;
+    // Cosmetic aim only — drainFloodInRadius above already treated every
+    // cell in range uniformly regardless of direction.
+    const wettest = getWettestCellInRadius(tower.x, tower.y, tower.stats.range);
+    if (wettest) tower.attackAngle = Math.atan2(wettest.y - tower.y, wettest.x - tower.x);
+  }
 }
 
 function updateTowerAttack(tower, x, y, deltaSeconds) {
@@ -2041,38 +2082,41 @@ function update(deltaSeconds) {
   animationTime += deltaSeconds;
   updateWildlife(wildlife, deltaSeconds);
 
-  const killedEnemies = updateEnemies(deltaSeconds);
-  if (killedEnemies.length > 0) {
-    const totalBounty = killedEnemies.reduce((sum, enemy) => sum + enemy.bounty, 0);
-    money += Math.round(totalBounty * currentMode.bountyMultiplier);
-    // No DOM to refresh any more — the panel is redrawn from current state
-    // every render() frame anyway (see renderUI()), so a kill just needs to
-    // update `money` and the next frame picks it up for free.
+  // Sandbox/Archery Range keeps the original discrete-enemy mechanic
+  // entirely untouched (testing tower builds against real spawned
+  // enemies is the whole point of that mode) — every other mode runs the
+  // flood instead (see flood.js's own header comment for the full
+  // rationale). The 2 mechanics never run in the same tick; which one
+  // applies is decided once, here, same as every other sandbox-vs-real
+  // branch already in this function.
+  if (currentMode.sandbox) {
+    // Sandbox's own money is already shown/treated as infinite
+    // (renderShopSection's own '∞' display, canAfford()'s own sandbox
+    // special-case) regardless of what updateEnemies() returns, and a
+    // Sandbox kill was never recorded toward unlocks either — so nothing
+    // here needs this call's own return value.
+    updateEnemies(deltaSeconds);
+  } else {
+    updateFlood(deltaSeconds, round);
+    towers.forEach((tower) => updateTowerDrain(tower, deltaSeconds));
 
-    // Sandbox kills don't count — that'd make its own unlock gate
-    // meaningless (defeat something in Sandbox to... unlock it in Sandbox).
-    if (!currentMode.sandbox) killedEnemies.forEach((enemy) => recordDefeatedEnemy(enemy.enemyKey));
-  }
-
-  // An enemy that reached the goal alive costs the player health equal to
-  // that enemy's own max HP (see PLAYER_STARTING_HEALTH's comment for why
-  // max rather than whatever health it had left) — skipped entirely in
-  // Sandbox, same "no consequences" treatment as its unlimited money.
-  if (!currentMode.sandbox) {
-    const leaked = getLastLeakedEnemies();
-    if (leaked.length > 0) {
-      // A purple zombie (The Fungal Mess's reanimation) deals a flat 20
-      // instead of its own maxHealth — per spec, this replaces the usual
-      // health-based leak damage for that one enemy, it doesn't add to it.
-      const totalDamage = leaked.reduce(
-        (sum, enemy) => sum + (enemy.isPurpleZombie ? PURPLE_ZOMBIE_LEAK_DAMAGE : enemy.maxHealth),
-        0
-      );
-      playerHealth = Math.max(0, playerHealth - totalDamage);
+    const goalDamage = getFloodGoalDamage(deltaSeconds);
+    if (goalDamage > 0) {
+      playerHealth = Math.max(0, playerHealth - goalDamage);
       if (playerHealth <= 0) {
         triggerGameOver();
         return; // nothing below matters once the run has ended
       }
+    }
+
+    // Replaces "a round ends when its wave is cleared" (there's no wave
+    // left to clear) — the flood simply keeps intensifying the longer a
+    // run goes, same escalating-difficulty feel via a timer instead of a
+    // wave-clear trigger (see FLOOD_ROUND_DURATION's own comment).
+    floodRoundTimer += deltaSeconds;
+    if (floodRoundTimer >= FLOOD_ROUND_DURATION) {
+      floodRoundTimer -= FLOOD_ROUND_DURATION;
+      round += 1;
     }
   }
 
@@ -2099,24 +2143,25 @@ function update(deltaSeconds) {
   // startNextRound() path).
   maybeTriggerLanternfishEvent();
   updateLanternfishEvent(deltaSeconds);
-  towers.forEach((tower) => updateTowerAttack(tower, tower.x, tower.y, deltaSeconds));
+  // Sandbox only — the flood path drives its own towers via
+  // updateTowerDrain() above instead (no discrete enemy to target/fire a
+  // projectile at any more).
+  if (currentMode.sandbox) {
+    towers.forEach((tower) => updateTowerAttack(tower, tower.x, tower.y, deltaSeconds));
+  }
   updateProjectiles(deltaSeconds);
   updateConsumedTowerEffects(deltaSeconds);
   updateFloatingTexts(deltaSeconds);
   updateBarksAwardBanner(deltaSeconds);
 
   // The Hollow Event ("Adventures") only: round 50 is this stage's own
-  // fixed final-boss round, not an endless climb — once its wave (The
-  // Hollow Crow) is fully cleared, the run ends in a dedicated victory
-  // state instead of ever reaching startNextRound()/a "round 51." Checked
-  // unconditionally (not gated behind autoContinue, unlike the ordinary
-  // round-advance below) since gameState flips away from 'playing' the
-  // instant this fires — update() simply stops being called next frame
-  // (see loop()), the same "no explicit pause needed" mechanism
-  // triggerGameOver()'s own health<=0 check above already relies on — so
+  // fixed final-boss round, not an endless climb — once it's reached,
+  // the run ends in a dedicated victory state. Checked unconditionally
+  // (gameState flips away from 'playing' the instant this fires —
+  // update() simply stops being called next frame, see loop() — so
   // there's no reason to make the player click anything to notice they
-  // just won, and no way for this to double-fire.
-  if (currentMode.adventureRoundCap && round >= currentMode.adventureRoundCap && activeEnemies.length === 0) {
+  // just won, and no way for this to double-fire).
+  if (currentMode.adventureRoundCap && round >= currentMode.adventureRoundCap) {
     triggerStageComplete();
     return;
   }
@@ -2124,16 +2169,9 @@ function update(deltaSeconds) {
   // Barks milestone (new feature, relayed from the peer session): the
   // additive, non-run-ending "beating a level" trigger described above
   // BARKS_MILESTONE_ROUND's own declaration.
-  if (!currentMode.sandbox && !currentMode.adventureRoundCap && round >= BARKS_MILESTONE_ROUND && activeEnemies.length === 0) {
+  if (!currentMode.sandbox && !currentMode.adventureRoundCap && round >= BARKS_MILESTONE_ROUND) {
     awardLevelCompleteBarks();
   }
-
-  // Fires exactly once per clear: the instant activeEnemies hits 0 (the
-  // same condition the manual Next Round button's own waveInProgress gate
-  // checks), starting the next round immediately repopulates activeEnemies
-  // via spawnWave(), so this naturally can't re-trigger on the very next
-  // frame without a separate "already triggered" flag.
-  if (autoContinue && !currentMode.sandbox && activeEnemies.length === 0) startNextRound();
 }
 
 function drawTowerWithRay(tower, x, y) {
@@ -2226,6 +2264,11 @@ function render() {
   // the world's own rendering fixed at WORLD_WIDTH x WORLD_HEIGHT regardless
   // of how big the real canvas is (map.js itself is untouched).
   renderMap(ctx, { width: WORLD_WIDTH, height: WORLD_HEIGHT }, animationTime);
+  // Flood mechanic only (Sandbox never fills floodGrid at all — see
+  // update()'s own mode branch) — drawn over the sand/castle background
+  // but under towers/wildlife, so the water visibly covers the ground
+  // and towers stick up out of it, not the other way around.
+  if (!currentMode.sandbox) renderFlood(ctx);
   renderWildlife(ctx, wildlife, animationTime, 'frog'); // ground-level, under everything else
   if (MAP_OPEN_FIELD) renderDirtTrailMarks(ctx); // ground-level marks, under the pots/towers above them
 
@@ -2746,7 +2789,13 @@ function renderSelectedTowerSection(ctx, x, width, startY) {
       : 'none';
     const lines = [
       `Damage: ${selectedTower.stats.damage.toFixed(1)}`,
-      `Damage Dealt: ${Math.round(selectedTower.totalDamageDealt)}`,
+      // Flood mechanic: totalDamageDealt is the same field, now
+      // accumulating water drained instead of enemy damage dealt
+      // (updateTowerDrain(), game.js) — relabeled outside Sandbox, where
+      // it still means literally damage dealt to real enemies.
+      currentMode.sandbox
+        ? `Damage Dealt: ${Math.round(selectedTower.totalDamageDealt)}`
+        : `Water Drained: ${Math.round(selectedTower.totalDamageDealt)}`,
       `Size: ${selectedTower.stats.size.toFixed(1)}`,
       `Attack interval: ${selectedTower.stats.attackInterval.toFixed(2)}s`,
       `Attack: ${selectedTower.attackType}`,
@@ -3005,32 +3054,35 @@ function renderWaveSection(ctx, x, width, startY) {
   ctx.font = 'bold 15px sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('Wave', x, y);
+  ctx.fillText('Flood', x, y);
   y += 22;
 
-  // Direct request (relayed from the peer session): remove whatever UI
-  // shows per-enemy info/stats — "enemies should just show their health
-  // bar/visual as normal without an info readout." The only such readout
-  // found anywhere in the codebase was this per-round composition
-  // breakdown (each upcoming enemy's name/HP/speed multiplier) — individual
-  // enemies in the world (renderEnemies() in enemies.js) already draw
-  // nothing but their body art and health bar, no text overlay, so that
-  // part needed no change. `round` itself isn't enemy info, so it stays.
+  // Flood mechanic (core-mechanic replacement — see flood.js's own header
+  // comment): there's no discrete wave to show a composition breakdown
+  // for any more (the direct request this section's own comment used to
+  // describe — "enemies should just show their health bar/visual as
+  // normal without an info readout" — is moot now; there are no enemies
+  // here at all), and no "Next Round"/Auto-Continue to offer either,
+  // since nothing is ever fully cleared — the flood just keeps rising.
+  // `round` still climbs, now on a timer (FLOOD_ROUND_DURATION) instead
+  // of a wave-clear, so this progress bar shows how close the NEXT
+  // intensity increase is.
   ctx.font = '12px sans-serif';
-  y = uiDrawTextLines(ctx, [`Round: ${round}`], x, y, 14, '#ccc', '12px sans-serif') + 10;
+  y = uiDrawTextLines(ctx, [`Round: ${round}`], x, y, 14, '#ccc', '12px sans-serif') + 6;
 
-  const waveInProgress = activeEnemies.length > 0;
-  uiDrawButton(ctx, {
-    x,
-    y,
-    w: width,
-    h: 30,
-    label: waveInProgress ? 'Wave in progress…' : 'Next Round',
-    state: waveInProgress ? 'disabled' : 'accent',
-    hovered: Boolean(hoverRegion) && hoverRegion.id === 'next-round' && !waveInProgress,
-  });
-  uiRegisterRegion('next-round', x, y, width, 30, { waveInProgress });
-  y += 38;
+  ctx.fillStyle = '#9ccfe8';
+  ctx.font = '12px sans-serif';
+  ctx.fillText('Tide rising…', x, y);
+  y += 16;
+  const floodBarHeight = 8;
+  const floodProgress = Math.min(1, floodRoundTimer / FLOOD_ROUND_DURATION);
+  uiRoundRect(ctx, x, y, width, floodBarHeight, 3);
+  ctx.fillStyle = '#1c2028';
+  ctx.fill();
+  uiRoundRect(ctx, x, y, Math.max(floodBarHeight, width * floodProgress), floodBarHeight, 3);
+  ctx.fillStyle = '#2a6fae';
+  ctx.fill();
+  y += floodBarHeight + 16;
 
   // A 4-stop discrete speed control (1x/2x/3x/4x) — replaces the old
   // 1x/2x-only toggle button. Click/tap-to-select one of 4 fixed segments
@@ -3055,18 +3107,6 @@ function renderWaveSection(ctx, x, width, startY) {
     speedX += speedSegmentWidth + speedSegmentGap;
   });
   y += 38;
-
-  uiDrawButton(ctx, {
-    x,
-    y,
-    w: width,
-    h: 26,
-    label: autoContinue ? 'Auto-Continue: On' : 'Auto-Continue: Off',
-    state: autoContinue ? 'accent' : 'default',
-    hovered: Boolean(hoverRegion) && hoverRegion.id === 'auto-continue-toggle',
-  });
-  uiRegisterRegion('auto-continue-toggle', x, y, width, 26, {});
-  y += 34;
 
   ctx.fillStyle = '#777';
   ctx.font = '11px sans-serif';
@@ -5356,8 +5396,8 @@ const MAP_NAV_GAP = 20;
 // Which map the carousel is currently showing — independent of
 // selectedMap (only set once the big preview itself is actually clicked).
 // Persists across a round trip through mode-select-and-back, same as
-// gameSpeed/autoContinue already do, rather than resetting to 0 every
-// time this screen is re-entered.
+// gameSpeed already does, rather than resetting to 0 every time this
+// screen is re-entered.
 let mapCarouselIndex = 0;
 
 function renderMapSelect(ctx) {
@@ -5946,18 +5986,7 @@ function getTooltipLines(region) {
     return lines;
   }
 
-  if (region.id === 'next-round') {
-    return region.data.waveInProgress ? ['Wait for the current wave to clear.'] : ['Start the next wave.'];
-  }
-
   if (region.id.startsWith('speed:')) return [`${region.data.speed}x simulation speed.`];
-
-  if (region.id === 'auto-continue-toggle') {
-    return [
-      autoContinue ? 'Auto-Continue is on.' : 'Auto-Continue is off.',
-      'When on, the next round starts itself as soon as the current wave fully clears.',
-    ];
-  }
 
   if (region.id === 'sell-tower') {
     return [`Sell this tower for 🐚${region.data.refund}`, `(${Math.round(SELL_REFUND_RATE * 100)}% of what was spent on it)`];
@@ -6124,17 +6153,6 @@ function activateRegion(region) {
     money += region.data.refund;
     towers = towers.filter((tower) => tower !== selectedTower);
     selectedTower = null;
-    return;
-  }
-
-  if (region.id === 'next-round') {
-    if (region.data.waveInProgress) return;
-    startNextRound();
-    return;
-  }
-
-  if (region.id === 'auto-continue-toggle') {
-    autoContinue = !autoContinue;
     return;
   }
 
@@ -6544,22 +6562,6 @@ canvas.addEventListener(
 // The 4 selectable stops for the speed control in renderWaveSection.
 const SPEED_OPTIONS = [1, 2, 3, 4];
 let gameSpeed = 1;
-
-// When on, starts the next round itself the instant the current wave
-// fully clears, instead of waiting for a manual Next Round click. Not
-// reset by startGame(), so the preference carries across a "Back to Menu"
-// and a fresh game — update()'s own check still guards against Sandbox
-// (no rounds to auto-advance there) in case it was left on from an
-// earlier real-mode game.
-let autoContinue = false;
-
-// Shared by the manual Next Round button and auto-continue below, so the
-// two can never drift apart on what "starting the next round" means.
-function startNextRound() {
-  round += 1;
-  currentWave = applyModeToWaveComposition(generateWave(round));
-  spawnWave(currentWave);
-}
 
 // Fixed-timestep accumulator: the simulation always advances in constant
 // FIXED_DT slices, however ragged the display's actual frame times are —
