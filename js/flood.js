@@ -395,12 +395,38 @@ function renderFloodStreambed(ctx) {
 }
 
 // Depth tiers, shallowest to deepest -- each tier's own color, reached
-// once a cell's fill fraction clears `min`.
+// once a cell's fill fraction clears `min`. Direct follow-up request
+// ("make waves look like these" [reference photo: aerial tropical surf --
+// bright turquoise shallows fading to a darker teal deep water, breaking
+// in lacy white foam]) retuned these from the previous muted ocean-blue
+// palette to a turquoise one to match.
 const FLOOD_DEPTH_TIERS = [
-  { min: 0, color: '68, 158, 196' },
-  { min: 0.35, color: '46, 128, 180' },
-  { min: 0.7, color: '28, 96, 158' },
+  { min: 0, color: '120, 211, 197' },
+  { min: 0.25, color: '72, 182, 184' },
+  { min: 0.55, color: '38, 139, 158' },
+  { min: 0.8, color: '18, 92, 120' },
 ];
+
+// Deterministic per-call hash -> [0, 1), seeded by 3 small integers (a
+// leading-edge cell's own index in this frame's list, which fleck of that
+// cell this is, and a salt to decorrelate angle/distance/radius draws
+// that would otherwise all land on the same value for the same (i, s)).
+// Stable frame to frame for the same inputs (no Math.random) -- the lacy
+// foam scatter below only moves because `shimmer` nudges the angle, not
+// because it's re-randomized every frame, so it doesn't flicker.
+function floodFoamHash(i, s, salt) {
+  let h = (i * 374761393 + s * 668265263 + salt * 2246822519) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h / 4294967296;
+}
+
+// How many small foam flecks get scattered around each leading-edge cell
+// (see renderFlood's own lacy-scatter pass) -- the reference photo's foam
+// reads as a web of thin swirling tendrils, not a clean band, so this
+// layer exists purely to break the main foam blob's own clean circular
+// edge up into something irregular.
+const FLOOD_FOAM_FLECKS_PER_CELL = 4;
 
 // Direct follow-up request ("make water behave like actual water
 // physics... IS IT THAT HARD"): the simulation itself was already a real
@@ -486,13 +512,37 @@ function renderFlood(ctx) {
   }
 
   if (leadingEdgeCells.length) {
+    // Core foam band -- same single-path-per-layer treatment as the depth
+    // tiers above, just tighter than before so the lacy scatter layer
+    // below reads as texture on top of it rather than getting swallowed.
     ctx.beginPath();
     leadingEdgeCells.forEach(({ x, y }) => {
-      ctx.moveTo(x + FLOOD_CELL_SIZE * 0.32, y);
-      ctx.arc(x, y, FLOOD_CELL_SIZE * 0.32, 0, Math.PI * 2);
+      ctx.moveTo(x + FLOOD_CELL_SIZE * 0.3, y);
+      ctx.arc(x, y, FLOOD_CELL_SIZE * 0.3, 0, Math.PI * 2);
     });
-    const foamAlpha = Math.max(0.3, Math.min(0.75, 0.55 + shimmer * 1.5));
-    ctx.fillStyle = `rgba(225, 245, 250, ${foamAlpha})`;
+    const foamAlpha = Math.max(0.35, Math.min(0.8, 0.6 + shimmer * 1.5));
+    ctx.fillStyle = `rgba(255, 255, 255, ${foamAlpha})`;
+    ctx.fill();
+
+    // Lacy scatter -- a handful of small, irregularly placed/sized blobs
+    // fanned out around each leading-edge cell, breaking its own clean
+    // circular edge into something closer to the reference photo's web of
+    // thin swirling foam tendrils. `shimmer` rotates the whole scatter
+    // slowly so it reads as drifting, not static dots.
+    ctx.beginPath();
+    leadingEdgeCells.forEach(({ x, y }, i) => {
+      for (let s = 0; s < FLOOD_FOAM_FLECKS_PER_CELL; s += 1) {
+        const angle = floodFoamHash(i, s, 1) * Math.PI * 2 + shimmer * 2;
+        const dist = (0.35 + floodFoamHash(i, s, 2) * 0.95) * FLOOD_CELL_SIZE;
+        const flRadius = (0.1 + floodFoamHash(i, s, 3) * 0.22) * FLOOD_CELL_SIZE;
+        const fx = x + Math.cos(angle) * dist;
+        const fy = y + Math.sin(angle) * dist;
+        ctx.moveTo(fx + flRadius, fy);
+        ctx.arc(fx, fy, flRadius, 0, Math.PI * 2);
+      }
+    });
+    const laceAlpha = Math.max(0.2, Math.min(0.55, 0.38 + shimmer));
+    ctx.fillStyle = `rgba(255, 255, 255, ${laceAlpha})`;
     ctx.fill();
   }
 
