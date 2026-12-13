@@ -358,30 +358,16 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // function still renders without throwing.
       applyBlobShading, drawMapTree, drawMapBush, drawMangrove, drawSandstoneFormation,
       drawOceanRock, drawSnowBoulder, drawObsidianRock, drawCaveFormation, drawHollowTree, drawHollowBush,
-      // Texture pass, part 4 (tower bodies): lets a test call
-      // applyStemBarkTexture() directly and confirm every touched tower
-      // still renders without throwing.
-      applyStemBarkTexture, drawSunflower, drawRose, drawMushroom, drawCorpseFlower, drawArcticWillow,
-      // Booming Bananas (new feature): lets a test drive the actual fuse/
-      // detonation logic directly (updateBoomingBananas), read the
-      // detonation-flash effect list the same getter-for-reassigned-array
-      // convention getActiveEnemies/getFloatingTexts above already use,
-      // and call the real draw functions, same "renderX never throws"
-      // pattern used everywhere else in this file.
-      updateBoomingBananas, updateBoomBursts, renderBoomBursts,
+      // Crab-game replacement: every other tower's own draw function
+      // (Sunflower/Rose/Mushroom/Corpse Flower/Arctic Willow/Banana Plant/
+      // Pine Tree/Booming Bananas/Thorns/the 5 Prodigies) is gone along
+      // with the tower itself -- see towers.js's own TOWER_TYPES comment.
+      // updateBoomingBananas/updateThorns/updateTowerPinecones (game.js)
+      // are left defined but permanently unreachable (no tower of those
+      // types can exist to trigger them) rather than deleted outright, so
+      // they're not re-exported here either.
       getBoomBursts: () => boomBursts,
       BOOMING_BANANAS_FUSE_SECONDS, BOOM_BURST_DURATION,
-      drawBoomingBananas, drawBoomBurst,
-      // Thorns (new shop item): lets a test drive the actual touch-trigger
-      // logic directly (updateThorns) and call its own draw function, same
-      // pattern as Booming Bananas just above.
-      updateThorns, drawThorns,
-      // Pine Tree (new base tower, relayed from the peer session): lets a
-      // test drive the actual random-landing-spot pinecone splash logic
-      // directly (updateTowerPinecones), read the shared splash radius
-      // constant, and call the real draw function, same conventions as
-      // Booming Bananas/Thorns just above.
-      updateTowerPinecones, PINECONE_SPLASH_RADIUS, drawPineTree,
       getMapPaths: () => MAP_PATHS,
       getSelectedMap: () => selectedMap,
       setSelectedMap: (map) => { selectedMap = map; },
@@ -493,10 +479,13 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // ImageStub above never reports an image as loaded) without
       // throwing either way.
       isSpriteReady, SPRITE_MANIFEST,
-      // Phase 2 (towers): lets a test inspect the sprite-eligible tower
-      // list and each one's own viewBox scale ratio directly, same
-      // convention as SPRITE_MANIFEST above.
-      TOWER_SPRITE_SCALE,
+      // Crab tower (new idea, raster sprite-only tower): lets a test read
+      // its own per-tier visual-size table, call the aspect-preserving
+      // raster draw helper directly, and drive the generic animation-
+      // frame playback machinery built ahead of the real idle/attack
+      // frames the user is supplying separately.
+      CRAB_TIER_VISUAL_SIZE, drawCenteredSpriteNatural,
+      registerAnimation, getAnimationFrameKey, getAnimationDuration, drawAnimatedCenteredSprite,
       getHoverRegion: () => hoverRegion,
       setHoverRegion: (region) => { hoverRegion = region; },
       getMenuGlowTime: () => menuGlowTime,

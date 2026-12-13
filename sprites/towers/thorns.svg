@@ -1,9 +1,0 @@
-<svg viewBox="-11.9 -11.9 23.8 23.8" xmlns="http://www.w3.org/2000/svg">
-  <!-- Thorns (consumable, always static) -->
-  <ellipse cx="0" cy="4.2" rx="11.9" ry="4.2" fill="#4a3b24" />
-  <polygon points="-1.54,0 0,-10.22 1.54,0" transform="translate(-6.3 1.96) rotate(-14.3)" fill="#6d4c3a" />
-  <polygon points="-1.54,0 0,-7.7 1.54,0" transform="translate(-3.15 2.24) rotate(-7.16)" fill="#56392a" />
-  <polygon points="-1.54,0 0,-10.22 1.54,0" transform="translate(0 2.52) rotate(0)" fill="#6d4c3a" />
-  <polygon points="-1.54,0 0,-7.7 1.54,0" transform="translate(3.15 2.24) rotate(7.16)" fill="#56392a" />
-  <polygon points="-1.54,0 0,-10.22 1.54,0" transform="translate(6.3 1.96) rotate(14.3)" fill="#6d4c3a" />
-</svg>

@@ -273,40 +273,11 @@ function canAfford(cost) {
 // Base placement costs doubled across the board (direct request, part of
 // the same balance pass as the $75 starting money above) — just the shop
 // price to place a brand new tower, not any upgrade cost.
-const SHOP_ITEMS = [
-  { typeKey: 'sunflower', name: 'Sunflower', cost: 50 }, // was 25
-  { typeKey: 'rose', name: 'Rose', cost: 90 }, // was 45
-  { typeKey: 'mushroom', name: 'Mushroom', cost: 150 }, // was 75
-  { typeKey: 'corpseFlower', name: 'Corpse Flower', cost: 750 }, // direct request — a brand-new 5th base tower
-  { typeKey: 'arcticWillow', name: 'Arctic Willow', cost: 80 }, // direct request — a brand-new 6th base tower
-  { typeKey: 'bananaPlant', name: 'Banana Plant', cost: 70 }, // direct request — a brand-new 7th base tower, the first waterType: true tower
-  { typeKey: 'pineTree', name: 'Pine Tree', cost: 75 }, // direct request — a brand-new 8th base tower, between Arctic Willow's $80 and Banana Plant's $70
-  // Booming Bananas (new feature, relayed from the peer session): a
-  // one-shot, consumable placeable (not a persistent tower) — see
-  // TOWER_TYPES.boomingBananas (towers.js) for why it still goes through
-  // this same SHOP_ITEMS/selectedShopItem flow despite being consumable,
-  // and updateBoomingBananas() below for its fuse/detonation logic. $25 —
-  // a cash cost, same currency every other shop item uses (not Barks),
-  // deliberately well under Sunflower's $50 (the cheapest PERSISTENT
-  // tower) since this is spent once per use, not a standing investment.
-  // Direct follow-up request: now also sold as a one-time Barks Shop
-  // unlock (BARKS_SHOP_ITEMS, same screen as Pesticide/Fertilizer) —
-  // this entry/cost/behavior are completely unchanged by that; only
-  // whether it shows up as a clickable tile here is gated, by
-  // getVisibleShopItems() below, until that one-time unlock is bought.
-  { typeKey: 'boomingBananas', name: 'Booming Bananas', cost: 25 },
-  // Thorns (new shop item, relayed from the peer session): a second
-  // one-shot consumable placeable, same shape as Booming Bananas above —
-  // click-to-place, $25 cash. See TOWER_TYPES.thorns (towers.js) for the
-  // touch-trigger mechanic and updateThorns() below for the trigger
-  // logic. Direct follow-up request: "same treatment as Booming
-  // Bananas" — now also sold as a one-time Barks Shop unlock
-  // (BARKS_SHOP_ITEMS below); this entry/cost/behavior are completely
-  // unchanged by that, only whether it shows up as a clickable tile here
-  // is gated, by getVisibleShopItems() below, until that unlock is
-  // bought.
-  { typeKey: 'thorns', name: 'Thorns', cost: 25 },
-];
+// Crab-game replacement: every other tower (and the 2 consumable
+// placeables, Booming Bananas/Thorns) is gone -- Crab (see TOWER_TYPES.crab,
+// towers.js) is the only placeable now. $60 is this assistant's own
+// placeholder pick, pending real balance direction.
+const SHOP_ITEMS = [{ typeKey: 'crab', name: 'Crab', cost: 60 }];
 
 function getShopItemCost(item) {
   return item.cost;
@@ -646,44 +617,9 @@ const BARKS_SHOP_ITEMS = [
     cost: 100,
     description: 'Activatable in any run: click a placed tower to boost its attack speed by 25% for the next 10 rounds.',
   },
-  // Booming Bananas (new feature, relayed from the peer session): "make
-  // Booming Bananas purchasable from the Barks Shop, as an item card...
-  // instead of (or in addition to) however it's currently exposed in the
-  // build/placement UI." Unlike Pesticide/Fertilizer, Booming Bananas was
-  // ALREADY a real SHOP_ITEMS entry (the in-run build-shop panel), with
-  // its own $25 cash cost and click-to-place flow, unchanged by this —
-  // see this file's own "Booming Bananas" comment above SHOP_ITEMS. Judgment
-  // call on "buy then place": rather than inventing a second purchase
-  // flow (this screen can't "arm a placement cursor" — it isn't shown
-  // mid-run), this Barks card is a permanent UNLOCK, same shape as
-  // Pesticide/Fertilizer's own one-time purchase — it gates whether
-  // Booming Bananas appears in the in-run build-shop panel at all (see
-  // the `isBarksItemUnlocked('boomingBananas')` filter on SHOP_ITEMS'
-  // own render loop below), while the actual "buy then place" flow stays
-  // exactly the existing tower-placement click-to-place interaction,
-  // $25 cash per bomb, same as before. 50 Barks (same tier as Pesticide,
-  // not Fertilizer) since — like Pesticide — nothing about using it is
-  // cooldown-gated once unlocked, just cash-gated, same as any other
-  // shop item. Flagging this back per the request's own ask.
-  {
-    key: 'boomingBananas',
-    name: 'Booming Bananas',
-    cost: 50,
-    description: 'Unlocks Booming Bananas in the build Shop: a $25 one-shot placeable that explodes after 0.5s for 10 damage in its blast radius.',
-  },
-  // Thorns (direct follow-up request, relayed from the peer session):
-  // "same treatment as Booming Bananas" — same shape as that item's own
-  // card just above (a permanent unlock gating SHOP_ITEMS' own visibility
-  // via BARKS_GATED_SHOP_ITEM_KEYS, not a 2nd purchase flow), same 50
-  // Barks cost tier, per the request's own "consistent with whatever
-  // tier/cost you gave Booming Bananas' unlock." Thorns' own mechanics
-  // ($25 cash, one-shot 10 dmg touch trap) are completely unchanged.
-  {
-    key: 'thorns',
-    name: 'Thorns',
-    cost: 50,
-    description: 'Unlocks Thorns in the build Shop: a $25 one-shot trap that deals 10 damage to the first enemy that steps on it.',
-  },
+  // Booming Bananas/Thorns Barks cards (and the consumable towers they
+  // used to unlock) are gone — Crab-game replacement, see SHOP_ITEMS'
+  // own comment above.
 ];
 
 function isBarksItemUnlocked(key) {
@@ -2871,7 +2807,7 @@ function getSellRefund(tower) {
 }
 
 function renderUpgradePaths(ctx, x, width, startY) {
-  const type = selectedTower ? TOWER_TYPES[selectedTower.type] : TOWER_TYPES.sunflower;
+  const type = selectedTower ? TOWER_TYPES[selectedTower.type] : TOWER_TYPES.crab;
   const columnGap = 8;
   const columnWidth = (width - columnGap * 2) / 3;
   const tierHeight = 32;
@@ -3925,15 +3861,23 @@ function drawTownScarf(ctx, x, y, size) {
 // child of the head's own transform and moves with it for free, the same
 // "rigged to the head" treatment a 3D model would get from a bone
 // hierarchy. See drawSunflower() (towers.js) for the hook itself.
+// Crab-game replacement follow-up: the Guide's own fallback used to be
+// drawSunflower() with an accessory hook for its hat/scarf (towers.js) —
+// that function no longer exists now that Sunflower (and every other
+// tower besides Crab) is gone. Simple placeholder circle in the sprite's
+// place until the Town hub itself gets a proper sand-castle-themed
+// redesign (not yet done — see this session's own crab-game follow-up
+// notes); 'town-guide' still renders its real sprite whenever it's
+// loaded, same as before, this only changes the brief pre-load fallback.
 function drawTownGuide(ctx, x, groundY, time) {
   if (drawGroundSprite(ctx, 'town-guide', x, groundY, 120, 150)) return;
 
   const size = 46;
   const headY = groundY - size * 1.3;
-  drawSunflower(ctx, x, headY, size, '#ffd54f', null, time, 0, (accCtx, hx, hy, hsize) => {
-    drawTownScarf(accCtx, hx, hy, hsize);
-    drawSafariHat(accCtx, hx, hy - hsize * 0.85, hsize);
-  });
+  ctx.fillStyle = '#c87a4a';
+  ctx.beginPath();
+  ctx.arc(x, headY, size, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 // Signpost ('start:play', unchanged id): judgment call (flagged back to the
@@ -5646,46 +5590,9 @@ function drawFertilizerIcon(ctx, x, y, size) {
   });
 }
 
-// Booming Bananas' own Barks Shop icon reuses its REAL tower art
-// (renderTower against the same cached shop-preview tower the in-run
-// build-shop panel's own icons use) rather than hand-drawing a bespoke
-// icon — same "built from real output" rule this game's other preview
-// art already follows (the World Map/map-select previews, etc.), and it
-// means this icon can never visually drift from what the item actually
-// looks like once placed.
-function drawBoomingBananasIcon(ctx, x, y, size) {
-  const tower = getShopPreviewTower('boomingBananas');
-  ctx.save();
-  // Matches the in-run build-shop panel's own tile scale (SHOP_TILE_SIZE
-  // 60, drawn at 0.8x) so this card icon reads at a consistent size
-  // relative to the real tower, not arbitrarily bigger or smaller.
-  const scale = (size / SHOP_TILE_SIZE) * 0.8;
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-  ctx.translate(-x, -y);
-  renderTower(ctx, tower, x, y, animationTime);
-  ctx.restore();
-}
-
-// Thorns' own Barks Shop icon — same real-tower-art reuse as
-// drawBoomingBananasIcon just above, for the same reason (never drifts
-// from the actual placed item's own look).
-function drawThornsIcon(ctx, x, y, size) {
-  const tower = getShopPreviewTower('thorns');
-  ctx.save();
-  const scale = (size / SHOP_TILE_SIZE) * 0.8;
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-  ctx.translate(-x, -y);
-  renderTower(ctx, tower, x, y, animationTime);
-  ctx.restore();
-}
-
 const BARKS_SHOP_ICONS = {
   pesticide: drawPesticideIcon,
   fertilizer: drawFertilizerIcon,
-  boomingBananas: drawBoomingBananasIcon,
-  thorns: drawThornsIcon,
 };
 
 function drawBarksShopItemIcon(ctx, key, x, y, size) {
