@@ -4,16 +4,19 @@ const { loadFullGameContext } = require('./support/loadGame');
 
 // Crab tower (new idea, replacing the sprite-overhaul/Casino/Town-layout
 // plan the user scrapped mid-session): a 9th base tower built entirely
-// around a user-supplied reference sheet of 5 hand-drawn pixel-art crabs
-// at increasing size (cropped into sprites/towers/crab/tier-0.png..
-// tier-4.png — see sprites.js's SPRITE_MANIFEST and towers.js's own crab
-// comment for the full design rationale). Unlike every other tower, Crab
-// has no procedural canvas art at every tier it DOES have a sprite for;
-// Brawler/Barnacle Path's own reference sheets never became readable as
-// files, so those 2 paths fall back to drawFallbackCrabBody — a small
-// procedural crab shape (shell/legs/eye stalks), not a flat circle
-// (direct bug report: "why do the crabs just look like ball" — a plain
-// circle read as a ball, not a crab).
+// around real pixel-art reference sheets (Molt/Brawler/Barnacle Path, 4-5
+// crabs each at increasing size), cropped into sprites/towers/crab/*.png
+// via scripts/pixelate.py -- see sprites.js's SPRITE_MANIFEST and
+// towers.js's own crab comment for the full design rationale. Unlike every
+// other tower, Crab has no procedural canvas art at every tier it DOES
+// have a sprite for; drawFallbackCrabBody (shell/legs/eye stalks) exists
+// as a safety net for whenever a sprite isn't loaded yet (which is always
+// true in this test harness -- ImageStub, test/support/loadGame.js, never
+// reports an image as loaded, so every test below exercises the fallback
+// path specifically) rather than a flat circle (direct bug report: "why do
+// the crabs just look like ball" — a plain circle read as a ball, not a
+// crab), not because Brawler/Barnacle are missing real art in the actual
+// game any more.
 //
 // Real idle/attack animation frames are a followup the user is supplying
 // separately — this also covers the generic multi-frame animation
@@ -102,6 +105,18 @@ test('SPRITE_MANIFEST registers 5 Molt-tier sprites plus 4 Brawler and 4 Barnacl
   assert.equal(game.SPRITE_MANIFEST['tower-crab-0'], 'sprites/towers/crab/tier-0.png');
   assert.equal(game.SPRITE_MANIFEST['tower-crab-brawler-2'], 'sprites/towers/crab/brawler-2.png');
   assert.equal(game.SPRITE_MANIFEST['tower-crab-barnacle-3'], 'sprites/towers/crab/barnacle-3.png');
+});
+
+test('every crab SPRITE_MANIFEST entry points at a file that actually exists on disk (Brawler/Barnacle used to 404 and silently fall back)', () => {
+  const game = loadFullGameContext();
+  const fs = require('node:fs');
+  const path = require('node:path');
+  Object.keys(game.SPRITE_MANIFEST)
+    .filter((key) => key.startsWith('tower-crab-'))
+    .forEach((key) => {
+      const fullPath = path.join(__dirname, '..', game.SPRITE_MANIFEST[key]);
+      assert.ok(fs.existsSync(fullPath), `${key} points at ${game.SPRITE_MANIFEST[key]}, which doesn't exist on disk`);
+    });
 });
 
 test('getCrabSpriteKey picks the shared base look before a path is chosen, then follows whichever path got bought first', () => {

@@ -194,6 +194,24 @@ const SPRITE_MANIFEST = {
   'tower-crab-barnacle-2': 'sprites/towers/crab/barnacle-2.png',
   'tower-crab-barnacle-3': 'sprites/towers/crab/barnacle-3.png',
   'tower-crab-barnacle-4': 'sprites/towers/crab/barnacle-4.png',
+  // Sand Castle terrain pass: real photo-sourced art, pixelated via
+  // scripts/pixelate.py (direct request: manipulate the actual raw_assets
+  // files rather than redrawing them from a description) instead of
+  // procedural shapes. 'terrain-sand-castle-tile' is a small tileable
+  // ripple swatch drawn as a repeating ctx.createPattern (fillThemeBackground,
+  // map.js); the 'decor-starfish-N' keys replace 7 of
+  // SAND_CASTLE_STARFISH_COLORS' flat-color starfish with real ones cropped
+  // from the user's own reference photo, same color order (cyan,
+  // salmon/pink, yellow-green, orange, purple, teal, gold) so the existing
+  // deterministic scatter's color choice still lines up with a sprite choice.
+  'terrain-sand-castle-tile': 'sprites/terrain/sand-castle-tile.png',
+  'decor-starfish-1': 'sprites/decor/starfish-1.png',
+  'decor-starfish-2': 'sprites/decor/starfish-2.png',
+  'decor-starfish-3': 'sprites/decor/starfish-3.png',
+  'decor-starfish-4': 'sprites/decor/starfish-4.png',
+  'decor-starfish-5': 'sprites/decor/starfish-5.png',
+  'decor-starfish-6': 'sprites/decor/starfish-6.png',
+  'decor-starfish-7': 'sprites/decor/starfish-7.png',
 };
 
 registerSprites(SPRITE_MANIFEST);

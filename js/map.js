@@ -474,13 +474,26 @@ function buildSandCastleScatter(count, seedX, seedY, seedPick) {
 // colors: cyan, salmon/pink, yellow-green, orange, purple, teal, gold), 14
 // of them scattered across the open sand.
 const SAND_CASTLE_STARFISH_COLORS = ['#2fb8c9', '#e8738a', '#b7cf3e', '#f0902f', '#9a5fc9', '#3ecf9e', '#e8b43a'];
-const SAND_CASTLE_STARFISH = buildSandCastleScatter(14, 19.11, 71.84, 53.27).map((point) => ({
-  x: point.x,
-  y: point.y,
-  size: 8 + point.pick * 7,
-  color: SAND_CASTLE_STARFISH_COLORS[Math.floor(point.pick * 97) % SAND_CASTLE_STARFISH_COLORS.length],
-  rotation: point.pick * Math.PI * 2,
-}));
+// Real starfish sprites (pixelated from the user's own reference photo via
+// scripts/pixelate.py), same order as SAND_CASTLE_STARFISH_COLORS above so
+// a given scatter point's color index and sprite index always agree --
+// 'color' is kept as the fallback drawMapStarfishSprite() below draws
+// whenever a sprite isn't loaded yet.
+const SAND_CASTLE_STARFISH_SPRITE_KEYS = [
+  'decor-starfish-1', 'decor-starfish-2', 'decor-starfish-3', 'decor-starfish-4',
+  'decor-starfish-5', 'decor-starfish-6', 'decor-starfish-7',
+];
+const SAND_CASTLE_STARFISH = buildSandCastleScatter(14, 19.11, 71.84, 53.27).map((point) => {
+  const colorIndex = Math.floor(point.pick * 97) % SAND_CASTLE_STARFISH_COLORS.length;
+  return {
+    x: point.x,
+    y: point.y,
+    size: 8 + point.pick * 7,
+    color: SAND_CASTLE_STARFISH_COLORS[colorIndex],
+    spriteKey: SAND_CASTLE_STARFISH_SPRITE_KEYS[colorIndex],
+    rotation: point.pick * Math.PI * 2,
+  };
+});
 
 // Background dune-ripple texture (direct request: "this should be the sand
 // texture" -- a rippled tan/beige dune surface). Same sine-hash
@@ -577,6 +590,25 @@ function drawMapStarfish(ctx, x, y, size, color, rotation) {
   ctx.beginPath();
   ctx.arc(0, 0, size * 0.22, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+}
+
+// Real-sprite starfish (replaces the flat procedural shape above wherever
+// its own sprite has loaded) -- rotation isn't something
+// drawCenteredSpriteNatural itself knows how to do, so it's applied the
+// same way drawDriftwood/drawTownSignpost already rotate a sprite: a
+// ctx.translate/rotate around the origin before drawing at (0, 0).
+// Falls back to the plain vector star (same call, same args) the instant
+// a sprite isn't ready, so nothing ever renders blank.
+function drawMapStarfishSprite(ctx, x, y, size, spriteKey, color, rotation) {
+  if (!isSpriteReady(spriteKey)) {
+    drawMapStarfish(ctx, x, y, size, color, rotation);
+    return;
+  }
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rotation);
+  drawCenteredSpriteNatural(ctx, spriteKey, 0, 0, size * 2.2, true);
   ctx.restore();
 }
 
@@ -706,7 +738,7 @@ function drawSandCastle(ctx, x, y, size, time = 0) {
 
 function renderSandCastleDecor(ctx, decor, time = 0) {
   decor.ripples.forEach((ripple) => drawSandRipple(ctx, ripple.x, ripple.y, ripple.width, 'rgba(154, 122, 74, 0.35)'));
-  decor.starfish.forEach((star) => drawMapStarfish(ctx, star.x, star.y, star.size, star.color, star.rotation));
+  decor.starfish.forEach((star) => drawMapStarfishSprite(ctx, star.x, star.y, star.size, star.spriteKey, star.color, star.rotation));
   decor.driftwood.forEach((log) => drawDriftwood(ctx, log));
 
   // Castle's own hoard, visualized as playerHealth itself (direct design:
@@ -746,8 +778,26 @@ const TERRAIN_THEMES = {
   // Sand Castle (the one real map now -- see its own section above).
   // Deliberately desaturated/overcast tan rather than a bright sunny
   // yellow, matching the user's own reference sand-texture image.
-  sandCastle: { background: '#d9c192', renderDecor: renderSandCastleDecor },
+  sandCastle: { background: '#d9c192', renderDecor: renderSandCastleDecor, renderBackground: renderSandCastleBackground },
 };
+
+// Tiled real-photo sand texture (pixelated via scripts/pixelate.py from the
+// user's own reference photo), repeating as a ctx.createPattern rather than
+// one single stretched image -- the source tile is small (64x64) and the
+// world is much bigger, so a pattern is what keeps it looking like sand
+// grain instead of one visibly blurred/stretched photo. Falls back to the
+// theme's own flat background color (the same fillRect fillThemeBackground
+// already does for every other theme) until the tile sprite has loaded.
+function renderSandCastleBackground(ctx, width, height) {
+  if (!isSpriteReady('terrain-sand-castle-tile')) {
+    ctx.fillStyle = TERRAIN_THEMES.sandCastle.background;
+    ctx.fillRect(0, 0, width, height);
+    return;
+  }
+  const pattern = ctx.createPattern(spriteImages['terrain-sand-castle-tile'], 'repeat');
+  ctx.fillStyle = pattern;
+  ctx.fillRect(0, 0, width, height);
+}
 
 // Fills the world background for the active theme — a flat
 // ctx.fillRect(theme.background) for every terrain. Shared by renderMap()
