@@ -72,8 +72,9 @@ test('Barks awards scale by the map\'s own Easy/Medium/Hard difficulty tier — 
   // map left in the game.
   assert.equal(game.getBarksAwardForTerrain('sandCastle'), 35);
   assert.equal(game.getBarksAwardForTerrain('not-a-real-terrain'), 0);
-  // Archery Range (Sandbox's own testing map) is intentionally absent —
-  // Sandbox has no round-50 "clear" condition to award for.
+  // Archery Range's 'archery' terrain is intentionally absent — Sandbox
+  // plays on Sand Castle now, and has no round-50 "clear" condition to
+  // award for either way.
   assert.equal(game.getBarksAwardForTerrain('archery'), 0);
 });
 

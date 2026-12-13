@@ -4,10 +4,12 @@ const { loadGameContext, loadFullGameContext } = require('./support/loadGame');
 
 // Sand Castle (water rework: "get rid of all the enemies and replace them
 // with the water, like water TD") — the one real map a normal run is ever
-// played on now (Archery Range is Sandbox's own dedicated testing map,
-// reached only through its own Town-hub building). This file covers what's
-// new here: the map's own shape/decor, TERRAIN_THEMES/MAP_TYPE_ORDER,
-// TIDE_ROSTER's registration, and the loot-visualizes-playerHealth design.
+// played on, and (per a later follow-up, "make sandbox just the normal
+// map") the map Sandbox plays on too; Archery Range is a leftover, no
+// longer reachable from the UI (see archery-range.test.js). This file
+// covers what's new here: the map's own shape/decor, TERRAIN_THEMES/
+// MAP_TYPE_ORDER, TIDE_ROSTER's registration, and the
+// loot-visualizes-playerHealth design.
 
 function makeNoopCtx() {
   return new Proxy(
@@ -44,7 +46,7 @@ test('MAP_TYPE_ORDER is exactly [\'sandCastle\'] — the only map a normal run c
   assert.deepEqual(game.MAP_TYPE_ORDER, ['sandCastle']);
 });
 
-test('MAP_TYPES.archeryRange is still intact — Sandbox\'s own dedicated testing map, untouched by the rework', () => {
+test('MAP_TYPES.archeryRange is still intact — no longer Sandbox\'s map (see archery-range.test.js), but untouched by this rework', () => {
   const game = loadFullGameContext();
   const map = game.MAP_TYPES.archeryRange;
 

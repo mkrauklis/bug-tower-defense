@@ -170,12 +170,14 @@ let currentMode = null;
 // their own building... sandbox will just be archery... horde gamemode
 // will be removed"), relayed from the peer session. Sandbox now has its
 // own dedicated entry point (the title screen's own Sandbox button,
-// region id 'start:archery') that starts it directly on its own bespoke
-// map (MAP_TYPES.archeryRange,
-// map.js) rather than being offered for any biome map; Horde Mode is gone
-// outright, and with it the only reason a mode picker existed at all —
-// medium is now the sole mode any biome map starts directly into (see
-// MENU_STATES's own comment).
+// region id 'start:archery') that starts it directly, no picker involved;
+// a later direct follow-up ("make sandbox just the normal map") moved it
+// off its own bespoke map (MAP_TYPES.archeryRange, map.js — left intact
+// as a generic open-field fixture other tests still use) onto
+// MAP_TYPES.sandCastle, the same map a real run plays on. Horde Mode is
+// gone outright, and with it the only reason a mode picker existed at
+// all — medium is now the sole mode any biome map starts directly into
+// (see MENU_STATES's own comment).
 //
 // Multipliers of 1 / flags of false are deliberate no-ops (kept explicit
 // rather than omitted) so every mode lists the same shape and nothing is
@@ -5500,7 +5502,7 @@ function getTooltipLines(region) {
   // The title screen's own 3 buttons (direct request: "get rid of the
   // bug tower defense main menu" -- these used to be Town-hub buildings).
   if (region.id === 'start:play') return ['Defend the Sand Castle on Medium.'];
-  if (region.id === 'start:archery') return ['Play Sandbox on the Archery Range.', 'Unlimited Shells, no health loss.'];
+  if (region.id === 'start:archery') return ['Play Sandbox on the Sand Castle map.', 'Unlimited Shells, no health loss.'];
   if (region.id === 'eventselect:hollow') return ['A single run to round 50 — The Hollow Crow awaits.'];
   if (region.id === 'eventselect:blizzard') return ['A single run to round 50 — the Woolly Mammoth awaits.'];
   if (region.id === 'eventselect:menu') return ['Back to town.'];
@@ -5667,8 +5669,11 @@ function activateRegion(region) {
 
   if (region.id === 'start:archery') {
     // The title screen's own secondary Sandbox button (used to be the
-    // Town hub's Archery stand).
-    selectedMap = MAP_TYPES.archeryRange;
+    // Town hub's Archery stand). Direct follow-up request ("make sandbox
+    // just the normal map"): Sandbox now plays on Sand Castle, same as a
+    // real run, just with sandbox's own unlimited-money/spawn-anything
+    // rules (GAME_MODES.sandbox) instead of its own dedicated map.
+    selectedMap = MAP_TYPES.sandCastle;
     startGame('sandbox');
     return;
   }

@@ -2,16 +2,18 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadGameContext, loadFullGameContext } = require('./support/loadGame');
 
-// Archery Range (MAP_TYPES.archeryRange, js/map.js): Sandbox's own
-// dedicated map, built as part of the per-building-gamemode course
+// Archery Range (MAP_TYPES.archeryRange, js/map.js): originally built as
+// Sandbox's own dedicated map, as part of the per-building-gamemode course
 // correction relayed from the peer session — "instead for gamemodes they
 // each have there own building for example sandbox will just be archery
-// and the map will look like a archery map." Deliberately left OUT of
-// MAP_TYPE_ORDER (same "own-building-only" exclusion theHollowEvent/
-// theBlizzardEvent already use) — reachable only via the title screen's
-// own Sandbox button ('start:archery', see test/title-screen.test.js for
-// that button's own region/activation coverage), never the normal
-// map-select carousel or World Map.
+// and the map will look like a archery map." A later direct follow-up
+// ("make sandbox just the normal map") moved Sandbox onto
+// MAP_TYPES.sandCastle instead (see 'start:archery' in activateRegion(),
+// js/game.js); this map itself is left intact below, unreachable from the
+// UI (deliberately left OUT of MAP_TYPE_ORDER, same "own-building-only"
+// exclusion theHollowEvent/theBlizzardEvent use) but still exercised
+// directly by these tests and by a couple of other tests that want a
+// generic open-field map fixture.
 
 function makeNoopCtx() {
   return new Proxy(
@@ -86,7 +88,7 @@ test('buildOpenFieldRoute never crosses a hay bale by less than the requested cl
   });
 });
 
-test('MAP_ROSTERS has no \'archery\' entry, so getActiveRoster falls back to the Tide roster, and Sandbox\'s spawn palette is never empty', () => {
+test('MAP_ROSTERS has no \'archery\' entry, so getActiveRoster falls back to the Tide roster on a map with no roster of its own', () => {
   const game = loadGameContext();
   assert.equal(game.MAP_ROSTERS.archery, undefined);
 

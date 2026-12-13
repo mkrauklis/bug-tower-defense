@@ -56,7 +56,7 @@ test('clipRegionsToViewport drops a region fully outside [top, bottom) and shrin
 
 test("Sandbox's spawn palette (now every enemy in the game, not just one biome) genuinely overflows the panel, giving panelScrollMax a real, non-zero value", () => {
   const game = loadFullGameContext();
-  game.activateRegion({ id: 'start:archery' }); // starts Sandbox directly on the Archery Range
+  game.activateRegion({ id: 'start:archery' }); // starts Sandbox directly on the Sand Castle map
   assert.equal(game.getCurrentMode().sandbox, true);
 
   game.renderUI(makeNoopCtx());
