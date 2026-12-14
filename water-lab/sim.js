@@ -1,0 +1,204 @@
+// Water Lab -- sim.html's page glue: owns the sim instance, the render
+// loop, and all the control-panel wiring. Pure DOM/canvas code; all the
+// actual simulation logic lives in engine.js.
+
+const canvas = document.getElementById('sim-canvas');
+const ctx = canvas.getContext('2d');
+
+const el = {
+  worldWidth: document.getElementById('world-width'),
+  worldHeight: document.getElementById('world-height'),
+  cellSize: document.getElementById('cell-size'),
+  rebuildBtn: document.getElementById('rebuild-grid-btn'),
+  presetSelect: document.getElementById('preset-select'),
+  regenerateBtn: document.getElementById('regenerate-btn'),
+  savedTopoSelect: document.getElementById('saved-topo-select'),
+  loadSavedBtn: document.getElementById('load-saved-btn'),
+  importInput: document.getElementById('import-input'),
+  pourRate: document.getElementById('pour-rate'),
+  pourRateValue: document.getElementById('pour-rate-value'),
+  brushRadius: document.getElementById('brush-radius'),
+  brushRadiusValue: document.getElementById('brush-radius-value'),
+  flowRate: document.getElementById('flow-rate'),
+  flowRateValue: document.getElementById('flow-rate-value'),
+  maxDepth: document.getElementById('max-depth'),
+  maxDepthValue: document.getElementById('max-depth-value'),
+  drainBtn: document.getElementById('drain-btn'),
+  statFps: document.getElementById('stat-fps'),
+  statActive: document.getElementById('stat-active'),
+  statTotal: document.getElementById('stat-total'),
+  statWater: document.getElementById('stat-water'),
+};
+
+let sim = null;
+let lastPreset = 'basin';
+
+function buildSim(cols, rows, cellSize, preset) {
+  sim = createWaterSim(cols, rows, cellSize);
+  generatePresetTerrain(sim, preset, Date.now());
+  canvas.width = cols * cellSize;
+  canvas.height = rows * cellSize;
+}
+
+function rebuildFromControls() {
+  const worldW = Math.max(100, Number(el.worldWidth.value) || 800);
+  const worldH = Math.max(100, Number(el.worldHeight.value) || 500);
+  const cellSize = Number(el.cellSize.value) || 6;
+  const cols = Math.max(4, Math.round(worldW / cellSize));
+  const rows = Math.max(4, Math.round(worldH / cellSize));
+  lastPreset = el.presetSelect.value;
+  buildSim(cols, rows, cellSize, lastPreset);
+}
+
+el.rebuildBtn.addEventListener('click', rebuildFromControls);
+el.regenerateBtn.addEventListener('click', () => {
+  lastPreset = el.presetSelect.value;
+  generatePresetTerrain(sim, lastPreset, Date.now());
+  resetWater(sim);
+});
+
+function refreshSavedTopoOptions() {
+  const names = listSavedTopologyNames();
+  el.savedTopoSelect.innerHTML = names.length
+    ? names.map((name) => `<option value="${name}">${name}</option>`).join('')
+    : '<option value="">(none saved)</option>';
+}
+refreshSavedTopoOptions();
+
+el.loadSavedBtn.addEventListener('click', () => {
+  const name = el.savedTopoSelect.value;
+  if (!name) return;
+  const topo = loadTopologyFromStorage(name);
+  if (!topo) return;
+  sim = createSimFromTopology(topo);
+  canvas.width = sim.cols * sim.cellSize;
+  canvas.height = sim.rows * sim.cellSize;
+  el.worldWidth.value = sim.cols * sim.cellSize;
+  el.worldHeight.value = sim.rows * sim.cellSize;
+  el.cellSize.value = String(sim.cellSize);
+});
+
+el.importInput.addEventListener('change', async () => {
+  const file = el.importInput.files[0];
+  if (!file) return;
+  try {
+    const topo = await readTopologyFromFile(file);
+    sim = createSimFromTopology(topo);
+    canvas.width = sim.cols * sim.cellSize;
+    canvas.height = sim.rows * sim.cellSize;
+    el.worldWidth.value = sim.cols * sim.cellSize;
+    el.worldHeight.value = sim.rows * sim.cellSize;
+    el.cellSize.value = String(sim.cellSize);
+  } catch (err) {
+    alert(`Could not read that file as a topology: ${err.message}`);
+  }
+  el.importInput.value = '';
+});
+
+el.drainBtn.addEventListener('click', () => resetWater(sim));
+
+function bindSliderDisplay(input, display, decimals) {
+  input.addEventListener('input', () => {
+    display.textContent = decimals ? Number(input.value).toFixed(decimals) : input.value;
+  });
+}
+bindSliderDisplay(el.pourRate, el.pourRateValue, 0);
+bindSliderDisplay(el.brushRadius, el.brushRadiusValue, 0);
+bindSliderDisplay(el.flowRate, el.flowRateValue, 2);
+bindSliderDisplay(el.maxDepth, el.maxDepthValue, 0);
+
+// Faucet interaction: holding the mouse down pours continuously; a quick
+// down+up (under POUR_TAP_MS) still drops one small splash so a single
+// click reads as "a drop of water", not nothing.
+const POUR_TAP_MS = 180;
+let isPouring = false;
+let pourDownAt = 0;
+let cursorX = 0;
+let cursorY = 0;
+let hasCursor = false;
+
+function canvasPoint(evt) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((evt.clientX - rect.left) / rect.width) * canvas.width,
+    y: ((evt.clientY - rect.top) / rect.height) * canvas.height,
+  };
+}
+
+canvas.addEventListener('mousedown', (evt) => {
+  const p = canvasPoint(evt);
+  cursorX = p.x;
+  cursorY = p.y;
+  hasCursor = true;
+  isPouring = true;
+  pourDownAt = performance.now();
+});
+
+canvas.addEventListener('mousemove', (evt) => {
+  const p = canvasPoint(evt);
+  cursorX = p.x;
+  cursorY = p.y;
+  hasCursor = true;
+});
+
+canvas.addEventListener('mouseleave', () => {
+  hasCursor = false;
+});
+
+window.addEventListener('mouseup', () => {
+  if (isPouring && performance.now() - pourDownAt < POUR_TAP_MS) {
+    const radius = Number(el.brushRadius.value);
+    const rate = Number(el.pourRate.value);
+    pourWaterBrush(sim, cursorX, cursorY, radius, rate, 0.25); // one small splash's worth
+  }
+  isPouring = false;
+});
+
+// Main loop -- fixed-ish dt per frame, clamped so a backgrounded tab
+// resuming doesn't dump a huge pending flow all at once.
+let lastFrameTime = performance.now();
+let fpsAccumulator = 0;
+let fpsFrames = 0;
+let fpsDisplayTimer = 0;
+let statsTimer = 0;
+
+function frame(now) {
+  const dt = Math.min(1 / 20, (now - lastFrameTime) / 1000);
+  lastFrameTime = now;
+
+  if (isPouring && hasCursor) {
+    const radius = Number(el.brushRadius.value);
+    const rate = Number(el.pourRate.value);
+    pourWaterBrush(sim, cursorX, cursorY, radius, rate, dt);
+  }
+  stepWaterSim(sim, dt, Number(el.flowRate.value));
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawWaterScene(ctx, sim, Number(el.maxDepth.value));
+  if (hasCursor) {
+    drawBrushCursor(ctx, cursorX, cursorY, Number(el.brushRadius.value), 'rgba(180, 220, 255, 0.7)');
+  }
+
+  fpsAccumulator += dt;
+  fpsFrames += 1;
+  fpsDisplayTimer += dt;
+  if (fpsDisplayTimer >= 0.5) {
+    el.statFps.textContent = (fpsFrames / fpsAccumulator).toFixed(0);
+    fpsAccumulator = 0;
+    fpsFrames = 0;
+    fpsDisplayTimer = 0;
+  }
+
+  statsTimer += dt;
+  if (statsTimer >= 0.25) {
+    statsTimer = 0;
+    el.statActive.textContent = sim.activeList.length;
+    el.statTotal.textContent = sim.cols * sim.rows;
+    el.statWater.textContent = getTotalWaterVolume(sim).toFixed(0);
+  }
+
+  requestAnimationFrame(frame);
+}
+
+rebuildFromControls();
+requestAnimationFrame(frame);

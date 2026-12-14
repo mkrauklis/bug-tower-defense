@@ -1,0 +1,165 @@
+/* Water Lab -- shared look for sim.html and editor.html. Plain dev-tool
+   styling, not the real game's pixel-art theme -- this is a lab, not a
+   shipped screen. */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+  background: #11161c;
+  color: #d6dde5;
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.lab-sidebar {
+  width: 280px;
+  flex: none;
+  background: #171d25;
+  border-right: 1px solid #2a333e;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.lab-sidebar h1 {
+  font-size: 15px;
+  margin: 0 0 4px;
+}
+
+.lab-sidebar .lab-subtitle {
+  font-size: 11px;
+  color: #8894a3;
+  margin: 0 0 16px;
+  line-height: 1.4;
+}
+
+.lab-section {
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #262e38;
+}
+
+.lab-section:last-child {
+  border-bottom: none;
+}
+
+.lab-section h2 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #7f8da0;
+  margin: 0 0 8px;
+}
+
+.lab-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.lab-row label {
+  flex: none;
+  color: #aab6c3;
+}
+
+.lab-row input[type="range"] {
+  flex: 1;
+  margin: 0 8px;
+}
+
+.lab-row input[type="number"],
+.lab-row select {
+  width: 86px;
+  background: #0d1117;
+  color: #d6dde5;
+  border: 1px solid #333d49;
+  border-radius: 4px;
+  padding: 3px 5px;
+  font-size: 12px;
+}
+
+.lab-row .lab-value {
+  width: 42px;
+  text-align: right;
+  color: #d6dde5;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-btn-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+button.lab-btn {
+  background: #243041;
+  color: #d6dde5;
+  border: 1px solid #34435a;
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+button.lab-btn:hover {
+  background: #2d3c52;
+}
+
+button.lab-btn.active {
+  background: #3b6ea5;
+  border-color: #5a8dc4;
+}
+
+button.lab-btn.danger:hover {
+  background: #5a2d2d;
+}
+
+.lab-stats {
+  font-size: 11px;
+  color: #8894a3;
+  line-height: 1.6;
+}
+
+.lab-stats b {
+  color: #d6dde5;
+}
+
+.lab-canvas-area {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0b0e12;
+  position: relative;
+}
+
+canvas.lab-canvas {
+  background: #1a1f26;
+  cursor: crosshair;
+  image-rendering: pixelated;
+}
+
+select.lab-select-full {
+  width: 100%;
+  background: #0d1117;
+  color: #d6dde5;
+  border: 1px solid #333d49;
+  border-radius: 4px;
+  padding: 4px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.lab-hint {
+  font-size: 10px;
+  color: #5c6a7a;
+  margin-top: 4px;
+  line-height: 1.4;
+}

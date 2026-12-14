@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Water Lab -- Topology Editor</title>
+<link rel="stylesheet" href="lab.css" />
+</head>
+<body>
+<div class="lab-sidebar">
+  <h1>Topology Editor</h1>
+  <p class="lab-subtitle">
+    Sculpt elevation with the Pile/Shovel tools, then save it as a map the
+    simulation page can load. <a href="sim.html" style="color:#6fa8dc;">Open the water simulation &rarr;</a>
+  </p>
+
+  <div class="lab-section">
+    <h2>New map</h2>
+    <div class="lab-row">
+      <label for="new-width">World width</label>
+      <input type="number" id="new-width" value="800" min="100" step="20" />
+    </div>
+    <div class="lab-row">
+      <label for="new-height">World height</label>
+      <input type="number" id="new-height" value="500" min="100" step="20" />
+    </div>
+    <div class="lab-row">
+      <label for="new-cell-size">Cell size (px)</label>
+      <select id="new-cell-size">
+        <option value="2">2</option>
+        <option value="4">4</option>
+        <option value="6" selected>6</option>
+        <option value="8">8</option>
+        <option value="10">10</option>
+        <option value="16">16</option>
+        <option value="20">20</option>
+      </select>
+    </div>
+    <div class="lab-btn-row">
+      <button class="lab-btn" id="new-map-btn">Create flat map</button>
+    </div>
+  </div>
+
+  <div class="lab-section">
+    <h2>Tools</h2>
+    <div class="lab-btn-row">
+      <button class="lab-btn active" id="tool-pile-btn">Pile</button>
+      <button class="lab-btn" id="tool-shovel-btn">Shovel</button>
+    </div>
+    <div class="lab-row" style="margin-top:10px;">
+      <label for="brush-radius">Brush radius</label>
+      <input type="range" id="brush-radius" min="5" max="150" step="1" value="35" />
+      <span class="lab-value" id="brush-radius-value">35</span>
+    </div>
+    <div class="lab-row">
+      <label for="brush-strength">Brush strength</label>
+      <input type="range" id="brush-strength" min="5" max="150" step="5" value="60" />
+      <span class="lab-value" id="brush-strength-value">60</span>
+    </div>
+    <p class="lab-hint">Click and hold to sculpt -- longer holds pile higher / dig deeper, same as the faucet on the sim page.</p>
+  </div>
+
+  <div class="lab-section">
+    <h2>Save / load</h2>
+    <div class="lab-row">
+      <label for="map-name">Name</label>
+      <input type="text" id="map-name" value="my-map" style="width:140px;" />
+    </div>
+    <div class="lab-btn-row">
+      <button class="lab-btn" id="save-btn">Save to browser</button>
+    </div>
+    <select class="lab-select-full" id="saved-select" style="margin-top:10px;">
+      <option value="">(none saved)</option>
+    </select>
+    <div class="lab-btn-row">
+      <button class="lab-btn" id="load-btn">Load</button>
+      <button class="lab-btn danger" id="delete-btn">Delete</button>
+    </div>
+    <div class="lab-btn-row" style="margin-top:8px;">
+      <button class="lab-btn" id="export-btn">Export JSON</button>
+      <label class="lab-btn" style="cursor:pointer;">
+        Import JSON
+        <input type="file" id="import-input" accept="application/json" style="display:none;" />
+      </label>
+    </div>
+  </div>
+
+  <div class="lab-section">
+    <h2>Test water</h2>
+    <div class="lab-btn-row">
+      <button class="lab-btn" id="test-water-btn">Enable test water</button>
+      <button class="lab-btn danger" id="clear-water-btn">Clear water</button>
+    </div>
+    <p class="lab-hint">While enabled, the brush pours water instead of sculpting, so you can see how your terrain actually floods before saving it.</p>
+  </div>
+</div>
+
+<div class="lab-canvas-area">
+  <canvas id="editor-canvas" class="lab-canvas"></canvas>
+</div>
+
+<script src="engine.js"></script>
+<script src="render.js"></script>
+<script src="topology.js"></script>
+<script src="editor.js"></script>
+</body>
+</html>
