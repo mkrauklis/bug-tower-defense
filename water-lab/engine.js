@@ -83,11 +83,31 @@ const WATER_SETTLE_HEIGHT_EPSILON = 0.01;
 const WATER_TOPO_MIN_HEIGHT = -120;
 const WATER_TOPO_MAX_HEIGHT = 120;
 
+// Direct report: "the water is spreading in a diagonal, not in a
+// radius." Root cause: only the 4 cardinal neighbors were ever
+// candidates for a transfer, so information could only ever hop
+// N/S/E/W -- a point source's flood frontier is exactly the set of
+// cells reachable within N cardinal hops, which is a DIAMOND (Manhattan
+// distance), not a circle, no matter how the per-hop amount is tuned.
+// Adding the 4 diagonals turns that into an octagon close enough to
+// read as round. `w` is each offset's own weight on the transfer
+// amount below: a diagonal neighbor's cell center is cellSize*sqrt(2)
+// away, not cellSize, so without correcting for that a diagonal pair
+// would equalize just as fast per tick as a cardinal one despite being
+// ~41% farther apart -- physically, equalizing a bigger gap in the same
+// time means a faster rate, which would make the diagonal directions
+// spread EVEN FASTER than cardinal ones instead of fixing the bias.
+// 1/sqrt(2) scales each diagonal transfer down to the same per-distance
+// rate as a cardinal one.
 const WATER_NEIGHBOR_OFFSETS = [
-  { dc: -1, dr: 0 },
-  { dc: 1, dr: 0 },
-  { dc: 0, dr: -1 },
-  { dc: 0, dr: 1 },
+  { dc: -1, dr: 0, w: 1 },
+  { dc: 1, dr: 0, w: 1 },
+  { dc: 0, dr: -1, w: 1 },
+  { dc: 0, dr: 1, w: 1 },
+  { dc: -1, dr: -1, w: Math.SQRT1_2 },
+  { dc: 1, dr: -1, w: Math.SQRT1_2 },
+  { dc: -1, dr: 1, w: Math.SQRT1_2 },
+  { dc: 1, dr: 1, w: Math.SQRT1_2 },
 ];
 
 // Same mulberry32 generator js/random.js uses elsewhere in this project
@@ -381,11 +401,27 @@ function setWaterSimEnd(sim, x, y, radius) {
 // WATER_END_DAMAGE_THRESHOLD/RATE comment above. Returns 0 (not an
 // error) when there's no end marker placed yet, so callers can call this
 // unconditionally every tick.
-function getWaterEndDamage(sim, deltaSeconds) {
+// Direct report: "the end isn't absorbing the water. It should act as a
+// sink. Any water that goes into the circle of the end should
+// effectively go down the drain and be consumed." Previously this only
+// ever READ depth (to compute damage) and never touched it, so water
+// that reached the castle just sat there and kept piling up like
+// anywhere else on the map. Renamed from getWaterEndDamage to reflect
+// that it now has a real side effect: every cell inside the radius gets
+// a chunk of its OWN depth removed from the simulation entirely every
+// tick (not redistributed to neighbors -- an actual sink, same as a
+// real drain) at WATER_END_DRAIN_RATE_PER_SECOND, on top of computing
+// the same excess-over-threshold damage as before. Woken afterward so
+// the flow step notices the sudden depth drop and pulls in more from
+// just outside the radius next tick, instead of leaving a visible
+// "hole" that nothing flows into until something else wakes it.
+const WATER_END_DRAIN_RATE_PER_SECOND = 6; // fraction of remaining depth drained per second -- ~99.8% gone within 1s
+function drainWaterEnd(sim, deltaSeconds) {
   if (!sim.end) return 0;
   const { x, y, radius } = sim.end;
   const { col: centerCol, row: centerRow } = worldToWaterCell(sim, x, y);
   const radiusCells = Math.max(1, Math.ceil(radius / sim.cellSize));
+  const drainFraction = Math.max(0, Math.min(1, WATER_END_DRAIN_RATE_PER_SECOND * deltaSeconds));
   let totalExcess = 0;
   for (let dRow = -radiusCells; dRow <= radiusCells; dRow += 1) {
     for (let dCol = -radiusCells; dCol <= radiusCells; dCol += 1) {
@@ -394,20 +430,25 @@ function getWaterEndDamage(sim, deltaSeconds) {
       if (!waterInBounds(sim, col, row)) continue;
       const { x: cx, y: cy } = waterCellCenter(sim, col, row);
       if (Math.hypot(cx - x, cy - y) > radius) continue;
-      const depth = sim.depth[waterCellIndex(sim, col, row)];
+      const idx = waterCellIndex(sim, col, row);
+      const depth = sim.depth[idx];
+      if (depth <= 0) continue;
       if (depth > WATER_END_DAMAGE_THRESHOLD) totalExcess += depth - WATER_END_DAMAGE_THRESHOLD;
+      sim.depth[idx] = depth * (1 - drainFraction);
+      wakeWaterCell(sim, col, row);
     }
   }
   return totalExcess * WATER_END_DAMAGE_RATE * deltaSeconds;
 }
 
 // Scratch arrays for stepWaterSim's own per-cell neighbor pass -- at most
-// 4 neighbors, reused every cell/every tick instead of allocating a new
-// array per cell.
-const WATER_SCRATCH_NEIGHBOR_IDX = new Int32Array(4);
-const WATER_SCRATCH_NEIGHBOR_COL = new Int32Array(4);
-const WATER_SCRATCH_NEIGHBOR_ROW = new Int32Array(4);
-const WATER_SCRATCH_NEIGHBOR_FLOW = new Float64Array(4);
+// 8 neighbors (4 cardinal + 4 diagonal, see WATER_NEIGHBOR_OFFSETS),
+// reused every cell/every tick instead of allocating a new array per
+// cell.
+const WATER_SCRATCH_NEIGHBOR_IDX = new Int32Array(8);
+const WATER_SCRATCH_NEIGHBOR_COL = new Int32Array(8);
+const WATER_SCRATCH_NEIGHBOR_ROW = new Int32Array(8);
+const WATER_SCRATCH_NEIGHBOR_FLOW = new Float64Array(8);
 
 // One simulation tick. Only cells in sim.activeList are examined; a cell
 // (or its neighbor) only re-enters next tick's active list if at least
@@ -550,7 +591,7 @@ function stepWaterSimOnce(sim, equalizeFactor) {
       WATER_SCRATCH_NEIGHBOR_IDX[candidateCount] = nIdx;
       WATER_SCRATCH_NEIGHBOR_COL[candidateCount] = nCol;
       WATER_SCRATCH_NEIGHBOR_ROW[candidateCount] = nRow;
-      WATER_SCRATCH_NEIGHBOR_FLOW[candidateCount] = diff * 0.5 * equalizeFactor * outflowRamp;
+      WATER_SCRATCH_NEIGHBOR_FLOW[candidateCount] = diff * 0.5 * equalizeFactor * outflowRamp * WATER_NEIGHBOR_OFFSETS[n].w;
       candidateCount += 1;
     }
     if (candidateCount === 0) continue;
@@ -568,7 +609,7 @@ function stepWaterSimOnce(sim, equalizeFactor) {
     // flat ground held 8.57 depth at its center after 10 seconds while a
     // cell 10 steps away sat at 1.71, a visible standing pile rather than
     // a spreading puddle. Scaling the cap by how many outlets this cell
-    // actually has this tick (one keeps the original tight bound; four
+    // actually has this tick (one keeps the original tight bound; several
     // relaxes it close to unbound, leaving equalizeFactor and the
     // conservation check below as the real limits) fixes both: a lone
     // steep neighbor is still capped the same as before, but a mound

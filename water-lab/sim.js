@@ -211,7 +211,7 @@ function frame(now) {
   // just always runs once a start marker exists.
   if (sim.start) pourWaterBrush(sim, sim.start.x, sim.start.y, PIPE_OUTLET_RADIUS, PIPE_POUR_RATE, dt);
   stepWaterSim(sim, dt, Number(el.flowRate.value));
-  const damage = getWaterEndDamage(sim, dt);
+  const damage = drainWaterEnd(sim, dt);
   castleHealth = Math.max(0, castleHealth - damage);
   lastDamageRate = dt > 0 ? damage / dt : 0;
 

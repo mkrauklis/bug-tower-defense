@@ -58,7 +58,7 @@ let tool = 'pile'; // 'pile' | 'shovel' | 'bulldozer' | 'eyedropper' | 'start' |
 let testWaterEnabled = false;
 
 // Direct request: "a radius for the water to damage it" -- mirrors
-// js/flood.js's own getFloodGoalDamage (see engine.js's getWaterEndDamage
+// js/flood.js's own getFloodGoalDamage (see engine.js's drainWaterEnd
 // for the ported formula). `lastDamageRate` is damage/SECOND (not
 // damage-this-tick) purely for drawWaterEnd's danger-color scaling, which
 // shouldn't depend on the current frame's dt.
@@ -290,7 +290,7 @@ function frame(now) {
     // you place once, not one you have to keep clicking.
     if (sim.start) pourWaterBrush(sim, sim.start.x, sim.start.y, PIPE_OUTLET_RADIUS, PIPE_POUR_RATE, dt);
     stepWaterSim(sim, dt, WATER_FLOW_RATE_DEFAULT);
-    const damage = getWaterEndDamage(sim, dt);
+    const damage = drainWaterEnd(sim, dt);
     castleHealth = Math.max(0, castleHealth - damage);
     lastDamageRate = dt > 0 ? damage / dt : 0;
   }

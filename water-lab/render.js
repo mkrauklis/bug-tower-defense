@@ -20,17 +20,6 @@ function lerpColor(colorA, colorB, t) {
   ];
 }
 
-// Elevation -> color, through 3 stops (low/mid/high) rather than 2, so a
-// map with both carved valleys and piled-up hills reads as distinctly
-// different terrain, not just "light version of the same brown."
-function colorForElevation(height) {
-  const t = Math.max(0, Math.min(1, (height - WATER_TOPO_MIN_HEIGHT) / (WATER_TOPO_MAX_HEIGHT - WATER_TOPO_MIN_HEIGHT)));
-  const [r, g, b] = t < 0.5
-    ? lerpColor(WATER_TOPO_LOW_COLOR, WATER_TOPO_MID_COLOR, t / 0.5)
-    : lerpColor(WATER_TOPO_MID_COLOR, WATER_TOPO_HIGH_COLOR, (t - 0.5) / 0.5);
-  return `rgb(${r}, ${g}, ${b})`;
-}
-
 // Topo-map terrain pass: buckets every cell into one of WATER_BAND_COUNT
 // elevation bands (one fill() per band, same "accumulate a whole layer
 // into a single path" trick flood.js's own render settled on -- painting
@@ -39,7 +28,39 @@ function colorForElevation(height) {
 // fix was about), then strokes a contour line wherever two adjacent
 // cells fall into different WATER_TOPO_CONTOUR_INTERVAL bands -- the
 // actual "looks like a topo map" part.
+//
+// Direct report: "it's still really hard to tell the topography beyond
+// the topographical lines. I think there's a wide variety of elevation
+// that can be all the same color with no topo lines." Root cause: the
+// color ramp used to normalize against the engine's fixed, theoretical
+// WATER_TOPO_MIN_HEIGHT/MAX_HEIGHT (-120..120, a 240 span) regardless of
+// what the loaded map actually spans -- every preset here (basin,
+// channel, hills, a hand-sculpted map) only ever uses a fraction of
+// that (confirmed: basin is ~100 units top to bottom, channel ~135),
+// so most of a typical map's terrain compressed into the narrow middle
+// slice of the color ramp, miles from either true end -- subtle color
+// differences doing most of the work, with the contour lines (12 units
+// apart -- coarser than a lot of real variation) as the only other cue.
+// Scanning the actual min/max present THIS terrain and stretching the
+// full low/mid/high ramp across exactly that range instead means every
+// loaded map uses the whole color gradient, whatever its real elevation
+// span happens to be.
 function drawWaterTopology(ctx, sim) {
+  let minHeight = Infinity;
+  let maxHeight = -Infinity;
+  for (let i = 0; i < sim.terrain.length; i += 1) {
+    const h = sim.terrain[i];
+    if (h < minHeight) minHeight = h;
+    if (h > maxHeight) maxHeight = h;
+  }
+  // Centered on the terrain's own midpoint (not anchored at minHeight)
+  // so a perfectly flat map -- or one that happens to sit entirely
+  // above or below true sea level -- still lands on the MID color
+  // instead of being read as "the lowest ground on the map" just for
+  // being the only elevation present.
+  const midHeight = (minHeight + maxHeight) / 2;
+  const heightSpan = Math.max(1, maxHeight - minHeight); // avoid /0 on a perfectly flat map
+
   const bandPaths = new Array(WATER_BAND_COUNT);
   const contours = new Path2D();
 
@@ -47,7 +68,7 @@ function drawWaterTopology(ctx, sim) {
     for (let col = 0; col < sim.cols; col += 1) {
       const idx = row * sim.cols + col;
       const height = sim.terrain[idx];
-      const t = Math.max(0, Math.min(1, (height - WATER_TOPO_MIN_HEIGHT) / (WATER_TOPO_MAX_HEIGHT - WATER_TOPO_MIN_HEIGHT)));
+      const t = Math.max(0, Math.min(1, 0.5 + (height - midHeight) / heightSpan));
       const band = Math.min(WATER_BAND_COUNT - 1, Math.floor(t * WATER_BAND_COUNT));
       if (!bandPaths[band]) bandPaths[band] = new Path2D();
       const x = col * sim.cellSize;
@@ -267,7 +288,7 @@ function drawSandCastle(ctx, x, y, size, time = 0) {
   ctx.restore();
 }
 
-// Damage-rate value (see engine.js's getWaterEndDamage) at which the
+// Damage-rate value (see engine.js's drainWaterEnd) at which the
 // end's radius ring reads as "fully red" -- a cosmetic scale for this
 // lab only, not a balance number.
 const WATER_END_DANGER_VISUAL_SCALE = 5;
@@ -280,6 +301,31 @@ const WATER_END_DANGER_VISUAL_SCALE = 5;
 // this file since water-lab is deliberately kept free of js/*.js globals.
 const WATER_PIPE_SPRITE = new Image();
 WATER_PIPE_SPRITE.src = '../sprites/terrain/pipe.png'; // water-lab/*.html live one level below the repo-root sprites/ folder
+
+// Direct report: "fade the top of the pipe into the background." The
+// sprite's own top edge (the flange/cap) was a hard, flat silhouette
+// against whatever's behind it -- reads as a capped-off, complete
+// object sitting ON the ground rather than a longer pipe just
+// EMERGING from it. Pre-rendered once (on load, not every frame) into
+// an offscreen canvas with a top-to-bottom alpha gradient punched
+// through it via destination-in, so the top couple rows fade toward
+// transparent and the rest of the sprite is untouched.
+let waterPipeSpriteFaded = null;
+WATER_PIPE_SPRITE.addEventListener('load', () => {
+  const { naturalWidth: w, naturalHeight: h } = WATER_PIPE_SPRITE;
+  const faded = document.createElement('canvas');
+  faded.width = w;
+  faded.height = h;
+  const fctx = faded.getContext('2d');
+  fctx.drawImage(WATER_PIPE_SPRITE, 0, 0);
+  fctx.globalCompositeOperation = 'destination-in';
+  const gradient = fctx.createLinearGradient(0, 0, 0, h);
+  gradient.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  gradient.addColorStop(0.55, 'rgba(0, 0, 0, 1)');
+  fctx.fillStyle = gradient;
+  fctx.fillRect(0, 0, w, h);
+  waterPipeSpriteFaded = faded;
+});
 
 // Start marker: just the pipe sprite, anchored by its own bottom-center
 // so it reads as sticking up out of the ground. Direct report (twice
@@ -306,24 +352,37 @@ function drawWaterStart(ctx, sim) {
   ctx.beginPath();
   ctx.ellipse(x, y, pipeWidth * 0.55, pipeWidth * 0.28, 0, 0, Math.PI * 2);
   ctx.fill();
-  if (WATER_PIPE_SPRITE.complete && WATER_PIPE_SPRITE.naturalWidth > 0) {
-    ctx.drawImage(WATER_PIPE_SPRITE, x - pipeWidth / 2, y - pipeHeight + embed, pipeWidth, pipeHeight);
+  if (waterPipeSpriteFaded) {
+    ctx.drawImage(waterPipeSpriteFaded, x - pipeWidth / 2, y - pipeHeight + embed, pipeWidth, pipeHeight);
   }
   ctx.restore();
 }
 
 // End marker: the castle (drawSandCastle above) plus its damage radius,
 // drawn more intensely red the more damage it's currently taking (per
-// `dangerT`, which the page glue derives from getWaterEndDamage each
+// `dangerT`, which the page glue derives from drainWaterEnd each
 // tick) so "is this actually hurting the castle right now" reads at a
 // glance, not just "water happens to be nearby."
+// Direct report: "the circle for the end needs to be more like an oval
+// around the base of the end. Almost like an isometric perspective."
+// Squashed to the same vertical:horizontal ratio as drawSandCastle's own
+// ground-shadow ellipse further down, and recentered on that same
+// ground line (the castle's (x, y) is roughly its mid-height, not its
+// base) instead of the castle's nominal center -- so the ring reads as
+// sitting on the ground around the castle, not floating through its
+// middle. Purely cosmetic: the actual drain/damage footprint in
+// engine.js's drainWaterEnd stays a true circle in world space, same as
+// the castle's own shadow is a cosmetic squash of what is, underneath,
+// just a radius.
+const WATER_END_RING_SQUASH = 0.45;
 function drawWaterEnd(ctx, sim, time, damageRate) {
   if (!sim.end) return;
   const { x, y, radius } = sim.end;
+  const groundY = y + radius * 0.5 * 0.55; // matches drawSandCastle's own `size * 0.55` shadow offset, size = radius * 0.5
   const dangerT = Math.max(0, Math.min(1, (damageRate || 0) / WATER_END_DANGER_VISUAL_SCALE));
   ctx.save();
   ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.ellipse(x, groundY, radius, radius * WATER_END_RING_SQUASH, 0, 0, Math.PI * 2);
   ctx.strokeStyle = `rgba(255, ${Math.round(lerp(190, 50, dangerT))}, ${Math.round(lerp(130, 50, dangerT))}, 0.85)`;
   ctx.lineWidth = 2;
   ctx.setLineDash([6, 4]);
