@@ -272,38 +272,41 @@ function drawSandCastle(ctx, x, y, size, time = 0) {
 // lab only, not a balance number.
 const WATER_END_DANGER_VISUAL_SCALE = 5;
 
+// Direct request: "make it a pipe coming up out of the ground. Use the
+// pipe sprites I gave you." -- raw_assets/pipes.png, cropped/pixelated
+// (not redrawn from a description) into sprites/terrain/pipe.png via
+// scripts/pixelate.py. Loaded the same lightweight, async, no-fallback-
+// needed way js/sprites.js loads its own sprites, just scoped locally to
+// this file since water-lab is deliberately kept free of js/*.js globals.
+const WATER_PIPE_SPRITE = new Image();
+WATER_PIPE_SPRITE.src = '../sprites/terrain/pipe.png'; // water-lab/*.html live one level below the repo-root sprites/ folder
+
 // Start marker: a pipe routed from the placed point to the nearest map
 // edge (see engine.js's setWaterSimStart/nearestWallPoint) -- so a
 // level's water source always reads as "coming from outside the map"
-// instead of floating in open terrain.
+// instead of floating in open terrain. Direct report: the previous
+// version (a thick line the whole way, capped with a flange circle at
+// the wall and a flat dark circle at the pour point) "looks super
+// weird." The run to the wall is now a thin buried-pipe hint instead of
+// the main visual event, and the pour point itself is the sprite --
+// anchored by its own bottom-center so it reads as sticking up out of
+// the ground, not lying flat on it.
 function drawWaterStart(ctx, sim) {
   if (!sim.start) return;
   const { x, y, wallX, wallY } = sim.start;
-  const pipeWidth = Math.max(6, sim.cellSize * 1.8);
+  const pipeHeight = Math.max(18, sim.cellSize * 5);
+  const pipeWidth = pipeHeight * (WATER_PIPE_SPRITE.naturalWidth / WATER_PIPE_SPRITE.naturalHeight || 0.75);
   ctx.save();
   ctx.lineCap = 'round';
-  ctx.strokeStyle = '#6b7280';
-  ctx.lineWidth = pipeWidth;
+  ctx.strokeStyle = 'rgba(55, 65, 81, 0.45)';
+  ctx.lineWidth = Math.max(3, sim.cellSize * 0.8);
   ctx.beginPath();
   ctx.moveTo(wallX, wallY);
   ctx.lineTo(x, y);
   ctx.stroke();
-  ctx.strokeStyle = '#4b5563';
-  ctx.lineWidth = pipeWidth * 0.55;
-  ctx.beginPath();
-  ctx.moveTo(wallX, wallY);
-  ctx.lineTo(x, y);
-  ctx.stroke();
-  // Flange where the pipe meets the wall, and a dark open outlet at the
-  // business end where water actually pours out.
-  ctx.fillStyle = '#374151';
-  ctx.beginPath();
-  ctx.arc(wallX, wallY, pipeWidth * 0.75, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#1f2937';
-  ctx.beginPath();
-  ctx.arc(x, y, pipeWidth * 0.45, 0, Math.PI * 2);
-  ctx.fill();
+  if (WATER_PIPE_SPRITE.complete && WATER_PIPE_SPRITE.naturalWidth > 0) {
+    ctx.drawImage(WATER_PIPE_SPRITE, x - pipeWidth / 2, y - pipeHeight, pipeWidth, pipeHeight);
+  }
   ctx.restore();
 }
 
