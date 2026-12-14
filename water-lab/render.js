@@ -119,6 +119,182 @@ function drawWaterScene(ctx, sim, maxDisplayDepth) {
   drawWaterDepth(ctx, sim, maxDisplayDepth);
 }
 
+// Ported from the real game (direct request: "the end will be a sand
+// castle like I gave you") -- js/map.js's own drawSandCastle, plus the
+// two small shading helpers it depends on (js/map.js's
+// applyBlobShading, js/towers.js's shadeColor), copied verbatim rather
+// than redrawn from a description so the lab's castle actually matches
+// the one the real game already has. water-lab has no game.js/flood.js
+// globals to depend on, so these are self-contained copies, not
+// imports -- if the real ones change, these won't automatically follow.
+function shadeColor(hex, percent) {
+  const num = parseInt(hex.slice(1), 16);
+  const amt = Math.round(2.55 * percent);
+  const r = Math.min(255, Math.max(0, (num >> 16) + amt));
+  const g = Math.min(255, Math.max(0, ((num >> 8) & 0xff) + amt));
+  const b = Math.min(255, Math.max(0, (num & 0xff) + amt));
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+function applyBlobShading(ctx, x, y, r) {
+  const blockSize = Math.max(1.5, r * 0.12);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  [[-0.3, -0.35], [-0.15, -0.5], [-0.45, -0.18]].forEach(([dx, dy]) => {
+    ctx.fillRect(x + dx * r - blockSize / 2, y + dy * r - blockSize / 2, blockSize, blockSize);
+  });
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+  [[0.3, 0.35], [0.45, 0.18], [0.15, 0.5]].forEach(([dx, dy]) => {
+    ctx.fillRect(x + dx * r - blockSize / 2, y + dy * r - blockSize / 2, blockSize, blockSize);
+  });
+}
+
+function drawSandCastle(ctx, x, y, size, time = 0) {
+  const sandShadow = shadeColor('#d9c192', -18);
+  const stone = '#cdb27e';
+  const stoneShadow = shadeColor(stone, -24);
+
+  ctx.save();
+
+  ctx.fillStyle = sandShadow;
+  ctx.beginPath();
+  ctx.ellipse(x, y + size * 0.55, size * 1.25, size * 0.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const drawTurret = (tx, ty, theight, twidth) => {
+    ctx.fillStyle = stone;
+    ctx.fillRect(tx - twidth / 2, ty - theight, twidth, theight);
+    const teeth = 4;
+    for (let i = 0; i < teeth; i += 1) {
+      ctx.fillStyle = i % 2 === 0 ? stone : stoneShadow;
+      ctx.fillRect(tx - twidth / 2 + (i * twidth) / teeth, ty - theight - twidth * 0.22, twidth / teeth, twidth * 0.22);
+    }
+    applyBlobShading(ctx, tx, ty - theight / 2, twidth * 0.8);
+  };
+
+  // 3 crenellated turrets: 2 flanking, 1 smaller one tucked behind center.
+  drawTurret(x - size * 0.55, y + size * 0.1, size * 0.75, size * 0.34);
+  drawTurret(x + size * 0.55, y + size * 0.1, size * 0.75, size * 0.34);
+  drawTurret(x, y - size * 0.15, size * 0.5, size * 0.26);
+
+  // The taller center tower, its own conical roof, small doorway, flag.
+  const towerW = size * 0.42;
+  const towerH = size * 1.2;
+  const towerX = x;
+  const towerY = y + size * 0.18;
+  ctx.fillStyle = stone;
+  ctx.fillRect(towerX - towerW / 2, towerY - towerH, towerW, towerH);
+  applyBlobShading(ctx, towerX, towerY - towerH / 2, towerW * 0.9);
+
+  ctx.fillStyle = '#b5472e';
+  ctx.beginPath();
+  ctx.moveTo(towerX - towerW * 0.65, towerY - towerH);
+  ctx.lineTo(towerX + towerW * 0.65, towerY - towerH);
+  ctx.lineTo(towerX, towerY - towerH - size * 0.55);
+  ctx.closePath();
+  ctx.fill();
+
+  const flagWave = Math.sin(time * 2) * size * 0.08;
+  ctx.strokeStyle = '#5a3c22';
+  ctx.lineWidth = Math.max(1.5, size * 0.03);
+  ctx.beginPath();
+  ctx.moveTo(towerX, towerY - towerH - size * 0.55);
+  ctx.lineTo(towerX, towerY - towerH - size * 0.8);
+  ctx.stroke();
+  ctx.fillStyle = '#d6372a';
+  ctx.beginPath();
+  ctx.moveTo(towerX, towerY - towerH - size * 0.8);
+  ctx.lineTo(towerX + size * 0.26 + flagWave, towerY - towerH - size * 0.74);
+  ctx.lineTo(towerX, towerY - towerH - size * 0.66);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = sandShadow;
+  ctx.beginPath();
+  ctx.arc(towerX, towerY - towerH * 0.28, towerW * 0.3, Math.PI, 0);
+  ctx.lineTo(towerX + towerW * 0.3, towerY);
+  ctx.lineTo(towerX - towerW * 0.3, towerY);
+  ctx.closePath();
+  ctx.fill();
+
+  // The larger base-center arched doorway.
+  const doorW = size * 0.5;
+  const doorH = size * 0.55;
+  ctx.fillStyle = sandShadow;
+  ctx.beginPath();
+  ctx.arc(x, y + size * 0.55 - doorH, doorW / 2, Math.PI, 0);
+  ctx.lineTo(x + doorW / 2, y + size * 0.55);
+  ctx.lineTo(x - doorW / 2, y + size * 0.55);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+// Damage-rate value (see engine.js's getWaterEndDamage) at which the
+// end's radius ring reads as "fully red" -- a cosmetic scale for this
+// lab only, not a balance number.
+const WATER_END_DANGER_VISUAL_SCALE = 5;
+
+// Start marker: a pipe routed from the placed point to the nearest map
+// edge (see engine.js's setWaterSimStart/nearestWallPoint) -- so a
+// level's water source always reads as "coming from outside the map"
+// instead of floating in open terrain.
+function drawWaterStart(ctx, sim) {
+  if (!sim.start) return;
+  const { x, y, wallX, wallY } = sim.start;
+  const pipeWidth = Math.max(6, sim.cellSize * 1.8);
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#6b7280';
+  ctx.lineWidth = pipeWidth;
+  ctx.beginPath();
+  ctx.moveTo(wallX, wallY);
+  ctx.lineTo(x, y);
+  ctx.stroke();
+  ctx.strokeStyle = '#4b5563';
+  ctx.lineWidth = pipeWidth * 0.55;
+  ctx.beginPath();
+  ctx.moveTo(wallX, wallY);
+  ctx.lineTo(x, y);
+  ctx.stroke();
+  // Flange where the pipe meets the wall, and a dark open outlet at the
+  // business end where water actually pours out.
+  ctx.fillStyle = '#374151';
+  ctx.beginPath();
+  ctx.arc(wallX, wallY, pipeWidth * 0.75, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1f2937';
+  ctx.beginPath();
+  ctx.arc(x, y, pipeWidth * 0.45, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// End marker: the castle (drawSandCastle above) plus its damage radius,
+// drawn more intensely red the more damage it's currently taking (per
+// `dangerT`, which the page glue derives from getWaterEndDamage each
+// tick) so "is this actually hurting the castle right now" reads at a
+// glance, not just "water happens to be nearby."
+function drawWaterEnd(ctx, sim, time, damageRate) {
+  if (!sim.end) return;
+  const { x, y, radius } = sim.end;
+  const dangerT = Math.max(0, Math.min(1, (damageRate || 0) / WATER_END_DANGER_VISUAL_SCALE));
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(255, ${Math.round(lerp(190, 50, dangerT))}, ${Math.round(lerp(130, 50, dangerT))}, 0.85)`;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (dangerT > 0) {
+    ctx.fillStyle = `rgba(220, 60, 40, ${(0.08 + dangerT * 0.22).toFixed(3)})`;
+    ctx.fill();
+  }
+  ctx.restore();
+  drawSandCastle(ctx, x, y, Math.max(18, radius * 0.5), time);
+}
+
 // A faint ring at the brush's own world position/radius -- shared by both
 // the faucet cursor (sim.js) and the pile/shovel cursor (editor.js).
 function drawBrushCursor(ctx, x, y, radiusPx, color) {

@@ -69,6 +69,20 @@
   </div>
 
   <div class="lab-section">
+    <h2>Start / end</h2>
+    <div class="lab-btn-row">
+      <button class="lab-btn" id="tool-start-btn">Place start</button>
+      <button class="lab-btn" id="tool-end-btn">Place end</button>
+    </div>
+    <div class="lab-row" style="margin-top:10px;">
+      <label for="end-radius">Castle radius</label>
+      <input type="range" id="end-radius" min="15" max="200" step="1" value="70" />
+      <span class="lab-value" id="end-radius-value">70</span>
+    </div>
+    <p class="lab-hint">Start: click to place the water source -- it pipes in from whichever map edge is closest. End: click to place the sand castle; water pooling within "Castle radius" of it drains its health (see Test water below).</p>
+  </div>
+
+  <div class="lab-section">
     <h2>Save / load</h2>
     <div class="lab-row">
       <label for="map-name">Name</label>
@@ -99,7 +113,10 @@
       <button class="lab-btn" id="test-water-btn">Enable test water</button>
       <button class="lab-btn danger" id="clear-water-btn">Clear water</button>
     </div>
-    <p class="lab-hint">While enabled, the brush pours water instead of sculpting, so you can see how your terrain actually floods before saving it.</p>
+    <p class="lab-hint">While enabled, the brush pours water instead of sculpting, so you can see how your terrain actually floods before saving it. If a start marker is placed, its pipe also pours on its own, continuously, the whole time test water is on.</p>
+    <div class="lab-stats" id="castle-stats" style="margin-top:8px;">
+      <div>Castle health: <b id="stat-castle-health">--</b></div>
+    </div>
   </div>
 </div>
 

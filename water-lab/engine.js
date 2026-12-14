@@ -110,6 +110,16 @@ function createWaterSim(cols, rows, cellSize) {
     // `touch()`) -- a typed array reused every tick, not reallocated,
     // same "clear only what you set" trick as activeFlags below.
     touchedFlags: new Uint8Array(size),
+    // Level-design markers (direct request: "place a start and end... the
+    // start will be a pipe that connects to the closest wall and the end
+    // will be a sand castle... a radius for the water to damage it").
+    // Both null until placed; see setWaterSimStart/setWaterSimEnd. Neither
+    // affects the simulation on its own -- they're just saved/loaded with
+    // the topology and read by the page glue to auto-pour from the start
+    // and measure flood depth at the end, same "engine has no opinion
+    // about how it's driven" separation as everything else here.
+    start: null, // { x, y, wallX, wallY, side } -- side is which of the 4 edges it routes to
+    end: null,   // { x, y, radius }
   };
 }
 
@@ -304,6 +314,74 @@ function getTotalWaterVolume(sim) {
   let total = 0;
   for (let i = 0; i < sim.depth.length; i += 1) total += sim.depth[i];
   return total;
+}
+
+// Default radius for a newly-placed end marker -- matches
+// js/map.js's own SAND_CASTLE_GOAL.radius (70), the real game's
+// existing castle-footprint/damage-radius value, so a level built here
+// starts from the same scale as the real goal structure it's meant to
+// stand in for.
+const WATER_END_DEFAULT_RADIUS = 70;
+// Mirrors js/flood.js's own FLOOD_GOAL_DAMAGE_THRESHOLD/RATE (the real
+// game's existing "how much the castle's health drains" formula for
+// MAP_GOAL.radius) -- same shape (sum of excess-over-threshold depth
+// across the footprint, times a rate, times deltaSeconds), just
+// reusing water-lab's own continuous depth units (flood.js's "level" is
+// capped at a tier count; this engine's depth is unclamped world-height
+// units) rather than reusing flood.js's literal numbers, which were
+// tuned for that different scale.
+const WATER_END_DAMAGE_THRESHOLD = 1; // a light splash over the footprint doesn't count as damage
+const WATER_END_DAMAGE_RATE = 2; // damage/second per unit of excess depth, summed across the footprint
+
+// Nearest point on the map's own boundary (one of its 4 edges) to a given
+// world point -- the start marker's pipe always routes there instead of
+// needing to be aimed by hand, per direct request ("a pipe that connects
+// to the closest wall").
+function nearestWallPoint(sim, x, y) {
+  const worldW = sim.cols * sim.cellSize;
+  const worldH = sim.rows * sim.cellSize;
+  const distLeft = x;
+  const distRight = worldW - x;
+  const distTop = y;
+  const distBottom = worldH - y;
+  const minDist = Math.min(distLeft, distRight, distTop, distBottom);
+  if (minDist === distLeft) return { x: 0, y, side: 'left' };
+  if (minDist === distRight) return { x: worldW, y, side: 'right' };
+  if (minDist === distTop) return { x, y: 0, side: 'top' };
+  return { x, y: worldH, side: 'bottom' };
+}
+
+function setWaterSimStart(sim, x, y) {
+  const wall = nearestWallPoint(sim, x, y);
+  sim.start = { x, y, wallX: wall.x, wallY: wall.y, side: wall.side };
+}
+
+function setWaterSimEnd(sim, x, y, radius) {
+  sim.end = { x, y, radius: radius == null ? WATER_END_DEFAULT_RADIUS : radius };
+}
+
+// How much the castle's health should drain THIS tick -- see the
+// WATER_END_DAMAGE_THRESHOLD/RATE comment above. Returns 0 (not an
+// error) when there's no end marker placed yet, so callers can call this
+// unconditionally every tick.
+function getWaterEndDamage(sim, deltaSeconds) {
+  if (!sim.end) return 0;
+  const { x, y, radius } = sim.end;
+  const { col: centerCol, row: centerRow } = worldToWaterCell(sim, x, y);
+  const radiusCells = Math.max(1, Math.ceil(radius / sim.cellSize));
+  let totalExcess = 0;
+  for (let dRow = -radiusCells; dRow <= radiusCells; dRow += 1) {
+    for (let dCol = -radiusCells; dCol <= radiusCells; dCol += 1) {
+      const col = centerCol + dCol;
+      const row = centerRow + dRow;
+      if (!waterInBounds(sim, col, row)) continue;
+      const { x: cx, y: cy } = waterCellCenter(sim, col, row);
+      if (Math.hypot(cx - x, cy - y) > radius) continue;
+      const depth = sim.depth[waterCellIndex(sim, col, row)];
+      if (depth > WATER_END_DAMAGE_THRESHOLD) totalExcess += depth - WATER_END_DAMAGE_THRESHOLD;
+    }
+  }
+  return totalExcess * WATER_END_DAMAGE_RATE * deltaSeconds;
 }
 
 // Scratch arrays for stepWaterSim's own per-cell neighbor pass -- at most

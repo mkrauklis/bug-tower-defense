@@ -1,18 +1,22 @@
-// Water Lab -- topology (terrain-only) save/load. Both the "Both"
-// localStorage-and-JSON-file answer and the editor/sim split are covered
-// here: a topology is just {cols, rows, cellSize, heights[]}, with no
-// water state (depth is always something you pour fresh, never saved).
+// Water Lab -- topology (terrain + level markers) save/load. Both the
+// "Both" localStorage-and-JSON-file answer and the editor/sim split are
+// covered here: a topology is {cols, rows, cellSize, heights[], start,
+// end}, with no water DEPTH state (depth is always something you pour
+// fresh, never saved) -- start/end are level design, not simulation
+// state, so they persist the same way the terrain itself does.
 
 const WATER_LAB_STORAGE_KEY = 'waterLab.savedTopologies.v1';
 
 function serializeTopology(sim, name) {
   return {
-    version: 1,
+    version: 2,
     name: name || 'untitled',
     cols: sim.cols,
     rows: sim.rows,
     cellSize: sim.cellSize,
     heights: Array.from(sim.terrain),
+    start: sim.start,
+    end: sim.end,
     savedAt: Date.now(),
   };
 }
@@ -21,6 +25,11 @@ function createSimFromTopology(topo) {
   const sim = createWaterSim(topo.cols, topo.rows, topo.cellSize);
   const count = Math.min(topo.heights.length, sim.terrain.length);
   for (let i = 0; i < count; i += 1) sim.terrain[i] = topo.heights[i];
+  // Older (version 1) saved topologies simply have no start/end field at
+  // all -- `|| null` reads those the same as "nothing placed yet" rather
+  // than needing a version check.
+  sim.start = topo.start || null;
+  sim.end = topo.end || null;
   return sim;
 }
 

@@ -31,12 +31,17 @@ const el = {
   toolShovelBtn: document.getElementById('tool-shovel-btn'),
   toolBulldozerBtn: document.getElementById('tool-bulldozer-btn'),
   toolEyedropperBtn: document.getElementById('tool-eyedropper-btn'),
+  toolStartBtn: document.getElementById('tool-start-btn'),
+  toolEndBtn: document.getElementById('tool-end-btn'),
   brushRadius: document.getElementById('brush-radius'),
   brushRadiusValue: document.getElementById('brush-radius-value'),
   brushStrength: document.getElementById('brush-strength'),
   brushStrengthValue: document.getElementById('brush-strength-value'),
   targetHeight: document.getElementById('target-height'),
   targetHeightValue: document.getElementById('target-height-value'),
+  endRadius: document.getElementById('end-radius'),
+  endRadiusValue: document.getElementById('end-radius-value'),
+  statCastleHealth: document.getElementById('stat-castle-health'),
   mapName: document.getElementById('map-name'),
   saveBtn: document.getElementById('save-btn'),
   savedSelect: document.getElementById('saved-select'),
@@ -49,14 +54,28 @@ const el = {
 };
 
 let sim = null;
-let tool = 'pile'; // 'pile' | 'shovel' | 'bulldozer' | 'eyedropper'
+let tool = 'pile'; // 'pile' | 'shovel' | 'bulldozer' | 'eyedropper' | 'start' | 'end'
 let testWaterEnabled = false;
+
+// Direct request: "a radius for the water to damage it" -- mirrors
+// js/flood.js's own getFloodGoalDamage (see engine.js's getWaterEndDamage
+// for the ported formula). `lastDamageRate` is damage/SECOND (not
+// damage-this-tick) purely for drawWaterEnd's danger-color scaling, which
+// shouldn't depend on the current frame's dt.
+const CASTLE_START_HEALTH = 100;
+let castleHealth = CASTLE_START_HEALTH;
+let lastDamageRate = 0;
+function resetCastleHealth() {
+  castleHealth = CASTLE_START_HEALTH;
+  lastDamageRate = 0;
+}
 
 function buildFlatSim(cols, rows, cellSize) {
   sim = createWaterSim(cols, rows, cellSize);
   canvas.width = cols * cellSize;
   canvas.height = rows * cellSize;
   resizeCanvasToFit();
+  resetCastleHealth();
 }
 
 el.newMapBtn.addEventListener('click', () => {
@@ -73,6 +92,8 @@ const TOOL_BUTTONS = {
   shovel: el.toolShovelBtn,
   bulldozer: el.toolBulldozerBtn,
   eyedropper: el.toolEyedropperBtn,
+  start: el.toolStartBtn,
+  end: el.toolEndBtn,
 };
 
 function setTool(nextTool) {
@@ -90,6 +111,12 @@ function bindSliderDisplay(input, display, decimals) {
 bindSliderDisplay(el.brushRadius, el.brushRadiusValue, 0);
 bindSliderDisplay(el.brushStrength, el.brushStrengthValue, 0);
 bindSliderDisplay(el.targetHeight, el.targetHeightValue, 0);
+bindSliderDisplay(el.endRadius, el.endRadiusValue, 0);
+// Live-resize an already-placed end marker's damage radius too, not just
+// the slider's own label -- no need to re-click just to tweak the size.
+el.endRadius.addEventListener('input', () => {
+  if (sim && sim.end) sim.end.radius = Number(el.endRadius.value);
+});
 
 function refreshSavedOptions() {
   const names = listSavedTopologyNames();
@@ -119,6 +146,11 @@ function loadTopoIntoEditor(topo) {
   el.newHeight.value = sim.rows * sim.cellSize;
   el.newCellSize.value = String(sim.cellSize);
   el.mapName.value = topo.name || el.mapName.value;
+  if (sim.end) {
+    el.endRadius.value = String(sim.end.radius);
+    el.endRadiusValue.textContent = String(sim.end.radius);
+  }
+  resetCastleHealth();
 }
 
 el.loadBtn.addEventListener('click', () => {
@@ -156,9 +188,13 @@ el.testWaterBtn.addEventListener('click', () => {
   testWaterEnabled = !testWaterEnabled;
   el.testWaterBtn.textContent = testWaterEnabled ? 'Disable test water' : 'Enable test water';
   el.testWaterBtn.classList.toggle('active', testWaterEnabled);
-  if (!testWaterEnabled) resetWater(sim);
+  resetWater(sim);
+  resetCastleHealth(); // fresh run every time, whether starting or stopping
 });
-el.clearWaterBtn.addEventListener('click', () => resetWater(sim));
+el.clearWaterBtn.addEventListener('click', () => {
+  resetWater(sim);
+  resetCastleHealth();
+});
 
 // Brush interaction -- same "hold to build up" language as the sim
 // page's faucet: holding sculpts more, pile/shovel sign comes from
@@ -193,6 +229,17 @@ canvas.addEventListener('mousedown', (evt) => {
     setTool('bulldozer');
     return;
   }
+  if (tool === 'start' && !testWaterEnabled) {
+    // One-shot placement, same as the eyedropper -- a pipe isn't
+    // something you'd "hold and drag" to build up.
+    setWaterSimStart(sim, p.x, p.y);
+    return;
+  }
+  if (tool === 'end' && !testWaterEnabled) {
+    setWaterSimEnd(sim, p.x, p.y, Number(el.endRadius.value));
+    resetCastleHealth(); // a (re)placed castle starts undamaged
+    return;
+  }
   isHeld = true;
 });
 canvas.addEventListener('mousemove', (evt) => {
@@ -214,6 +261,11 @@ const EDITOR_POUR_RATE = 240;
 // height/second to ADD, which isn't what this tool does) -- high enough
 // that under a second of holding already reads as "set", not "sculpted".
 const BULLDOZER_CONVERGE_PER_SECOND = 6;
+// The start pipe's own continuous output -- same shape as the manual
+// faucet (pourWaterBrush), just always-on instead of click-driven, and a
+// tighter radius since it's meant to read as "a pipe", not a wide hose.
+const PIPE_POUR_RATE = 220;
+const PIPE_OUTLET_RADIUS = 14;
 
 let lastFrameTime = performance.now();
 
@@ -232,7 +284,16 @@ function frame(now) {
       sculptTerrainBrush(sim, cursorX, cursorY, radius, strength, dt);
     }
   }
-  if (testWaterEnabled) stepWaterSim(sim, dt, WATER_FLOW_RATE_DEFAULT);
+  if (testWaterEnabled) {
+    // The pipe pours on its own the whole time test water is running --
+    // direct request's whole point of a "start" marker is a water source
+    // you place once, not one you have to keep clicking.
+    if (sim.start) pourWaterBrush(sim, sim.start.x, sim.start.y, PIPE_OUTLET_RADIUS, PIPE_POUR_RATE, dt);
+    stepWaterSim(sim, dt, WATER_FLOW_RATE_DEFAULT);
+    const damage = getWaterEndDamage(sim, dt);
+    castleHealth = Math.max(0, castleHealth - damage);
+    lastDamageRate = dt > 0 ? damage / dt : 0;
+  }
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (testWaterEnabled) {
@@ -240,16 +301,28 @@ function frame(now) {
   } else {
     drawWaterTopology(ctx, sim);
   }
+  drawWaterStart(ctx, sim);
+  drawWaterEnd(ctx, sim, now / 1000, lastDamageRate);
   if (hasCursor) {
     const TOOL_CURSOR_COLORS = {
       pile: 'rgba(255, 210, 120, 0.8)',
       shovel: 'rgba(255, 120, 120, 0.8)',
       bulldozer: 'rgba(140, 220, 160, 0.8)',
       eyedropper: 'rgba(220, 220, 255, 0.8)',
+      start: 'rgba(120, 180, 255, 0.8)',
+      end: 'rgba(255, 140, 140, 0.8)',
     };
     const cursorColor = testWaterEnabled ? 'rgba(180, 220, 255, 0.7)' : TOOL_CURSOR_COLORS[tool];
-    drawBrushCursor(ctx, cursorX, cursorY, Number(el.brushRadius.value), cursorColor);
+    if (!testWaterEnabled && (tool === 'start' || tool === 'end')) {
+      // These are one-shot placements, not brushes -- a plain crosshair
+      // reads better than a brush-radius ring that doesn't apply here.
+      drawBrushCursor(ctx, cursorX, cursorY, 4, cursorColor);
+    } else {
+      drawBrushCursor(ctx, cursorX, cursorY, Number(el.brushRadius.value), cursorColor);
+    }
   }
+
+  el.statCastleHealth.textContent = sim.end ? castleHealth.toFixed(0) : '--';
 
   requestAnimationFrame(frame);
 }

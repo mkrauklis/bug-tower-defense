@@ -40,10 +40,23 @@ const el = {
   statActive: document.getElementById('stat-active'),
   statTotal: document.getElementById('stat-total'),
   statWater: document.getElementById('stat-water'),
+  statCastleHealth: document.getElementById('stat-castle-health'),
 };
 
 let sim = null;
 let lastPreset = 'basin';
+
+// See editor.js's own copy of this for the full explanation -- presets
+// here never carry a start/end of their own, but a LOADED topology can.
+const CASTLE_START_HEALTH = 100;
+let castleHealth = CASTLE_START_HEALTH;
+let lastDamageRate = 0;
+function resetCastleHealth() {
+  castleHealth = CASTLE_START_HEALTH;
+  lastDamageRate = 0;
+}
+const PIPE_POUR_RATE = 220;
+const PIPE_OUTLET_RADIUS = 14;
 
 function buildSim(cols, rows, cellSize, preset) {
   sim = createWaterSim(cols, rows, cellSize);
@@ -51,6 +64,7 @@ function buildSim(cols, rows, cellSize, preset) {
   canvas.width = cols * cellSize;
   canvas.height = rows * cellSize;
   resizeCanvasToFit();
+  resetCastleHealth();
 }
 
 function rebuildFromControls() {
@@ -68,6 +82,7 @@ el.regenerateBtn.addEventListener('click', () => {
   lastPreset = el.presetSelect.value;
   generatePresetTerrain(sim, lastPreset, Date.now());
   resetWater(sim);
+  resetCastleHealth();
 });
 
 function refreshSavedTopoOptions() {
@@ -90,6 +105,7 @@ el.loadSavedBtn.addEventListener('click', () => {
   el.worldWidth.value = sim.cols * sim.cellSize;
   el.worldHeight.value = sim.rows * sim.cellSize;
   el.cellSize.value = String(sim.cellSize);
+  resetCastleHealth();
 });
 
 el.importInput.addEventListener('change', async () => {
@@ -104,13 +120,17 @@ el.importInput.addEventListener('change', async () => {
     el.worldWidth.value = sim.cols * sim.cellSize;
     el.worldHeight.value = sim.rows * sim.cellSize;
     el.cellSize.value = String(sim.cellSize);
+    resetCastleHealth();
   } catch (err) {
     alert(`Could not read that file as a topology: ${err.message}`);
   }
   el.importInput.value = '';
 });
 
-el.drainBtn.addEventListener('click', () => resetWater(sim));
+el.drainBtn.addEventListener('click', () => {
+  resetWater(sim);
+  resetCastleHealth();
+});
 
 function bindSliderDisplay(input, display, decimals) {
   input.addEventListener('input', () => {
@@ -186,10 +206,19 @@ function frame(now) {
     const rate = Number(el.pourRate.value);
     pourWaterBrush(sim, cursorX, cursorY, radius, rate, dt);
   }
+  // A loaded topology's own pipe pours on its own, same as the editor's
+  // test-water mode -- this page has no separate "enabled" toggle, so it
+  // just always runs once a start marker exists.
+  if (sim.start) pourWaterBrush(sim, sim.start.x, sim.start.y, PIPE_OUTLET_RADIUS, PIPE_POUR_RATE, dt);
   stepWaterSim(sim, dt, Number(el.flowRate.value));
+  const damage = getWaterEndDamage(sim, dt);
+  castleHealth = Math.max(0, castleHealth - damage);
+  lastDamageRate = dt > 0 ? damage / dt : 0;
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   drawWaterScene(ctx, sim, Number(el.maxDepth.value));
+  drawWaterStart(ctx, sim);
+  drawWaterEnd(ctx, sim, now / 1000, lastDamageRate);
   if (hasCursor) {
     drawBrushCursor(ctx, cursorX, cursorY, Number(el.brushRadius.value), 'rgba(180, 220, 255, 0.7)');
   }
@@ -210,6 +239,7 @@ function frame(now) {
     el.statActive.textContent = sim.activeList.length;
     el.statTotal.textContent = sim.cols * sim.rows;
     el.statWater.textContent = getTotalWaterVolume(sim).toFixed(0);
+    el.statCastleHealth.textContent = sim.end ? castleHealth.toFixed(0) : '--';
   }
 
   requestAnimationFrame(frame);
