@@ -408,20 +408,30 @@ function setWaterSimEnd(sim, x, y, radius) {
 // that reached the castle just sat there and kept piling up like
 // anywhere else on the map. Renamed from getWaterEndDamage to reflect
 // that it now has a real side effect: every cell inside the radius gets
-// a chunk of its OWN depth removed from the simulation entirely every
-// tick (not redistributed to neighbors -- an actual sink, same as a
-// real drain) at WATER_END_DRAIN_RATE_PER_SECOND, on top of computing
-// the same excess-over-threshold damage as before. Woken afterward so
-// the flow step notices the sudden depth drop and pulls in more from
-// just outside the radius next tick, instead of leaving a visible
-// "hole" that nothing flows into until something else wakes it.
-const WATER_END_DRAIN_RATE_PER_SECOND = 6; // fraction of remaining depth drained per second -- ~99.8% gone within 1s
+// its OWN depth removed from the simulation entirely every tick (not
+// redistributed to neighbors -- an actual sink, same as a real drain),
+// on top of computing the same excess-over-threshold damage as before.
+// Woken afterward so the flow step notices the sudden depth drop and
+// pulls in more from just outside the radius next tick, instead of
+// leaving a visible "hole" that nothing flows into until something else
+// wakes it.
+//
+// Follow-up direct report: "water should disappear when it hits the
+// castle." The first version drained a FRACTION of depth per tick
+// (exponential decay toward, but never quite reaching, zero) -- fast
+// enough to read as "mostly gone" within about a second, but a thin
+// film was still visibly sitting there fading out rather than actually
+// vanishing the instant it arrived. Zeroing depth outright here (instead
+// of decaying it) makes the disappearance instant and complete, matching
+// "disappear" literally -- combined with WATER_END_PULL_STRENGTH above
+// (which keeps nudging nearby water toward this same radius), the net
+// effect is water visibly getting drawn in and vanishing right at the
+// castle's edge, the way draining into a real drain looks.
 function drainWaterEnd(sim, deltaSeconds) {
   if (!sim.end) return 0;
   const { x, y, radius } = sim.end;
   const { col: centerCol, row: centerRow } = worldToWaterCell(sim, x, y);
   const radiusCells = Math.max(1, Math.ceil(radius / sim.cellSize));
-  const drainFraction = Math.max(0, Math.min(1, WATER_END_DRAIN_RATE_PER_SECOND * deltaSeconds));
   let totalExcess = 0;
   for (let dRow = -radiusCells; dRow <= radiusCells; dRow += 1) {
     for (let dCol = -radiusCells; dCol <= radiusCells; dCol += 1) {
@@ -434,7 +444,7 @@ function drainWaterEnd(sim, deltaSeconds) {
       const depth = sim.depth[idx];
       if (depth <= 0) continue;
       if (depth > WATER_END_DAMAGE_THRESHOLD) totalExcess += depth - WATER_END_DAMAGE_THRESHOLD;
-      sim.depth[idx] = depth * (1 - drainFraction);
+      sim.depth[idx] = 0;
       wakeWaterCell(sim, col, row);
     }
   }
@@ -551,6 +561,24 @@ const WATER_MAX_OUTFLOW_FRACTION_PER_NEIGHBOR = 1 - (1 - WATER_MAX_OUTFLOW_FRACT
 // to a steady depth near the boundary instead of oscillating across it.
 const WATER_OUTFLOW_RAMP_DEPTH = WATER_MIN_DEPTH * 3;
 
+// Direct request: "make the water get slightly pulled until it reaches
+// the end." Without this, water only ever moves on a genuine terrain
+// slope -- a level has to be sculpted so every last puddle has somewhere
+// downhill to go, or water just sits wherever it lands, right up
+// against the castle, forever. This adds a small bias toward the end
+// marker on top of (never instead of) the real terrain-height flow
+// below: for each neighbor, how much CLOSER that hop gets you to the
+// end (in world px) is added to that pair's height `diff` before the
+// settle check, scaled down to a "slight" nudge, not a second gravity
+// well that would override real terrain. A neighbor that moves AWAY
+// from the end gets no bonus (clamped to 0, never negative) -- this
+// only ever adds a reason to flow end-ward, it never fights a genuine
+// downhill flow in some other direction or pulls water somewhere a real
+// wall blocks. With no end marker placed, this is skipped entirely
+// (both for performance on the plain presets, which have no end, and
+// so a map with no castle behaves exactly as before).
+const WATER_END_PULL_STRENGTH = 0.05;
+
 function stepWaterSimOnce(sim, equalizeFactor) {
   const touchedList = [];
   const { touchedFlags } = sim;
@@ -572,6 +600,14 @@ function stepWaterSimOnce(sim, equalizeFactor) {
     const row = (idx - col) / sim.cols;
     const surface = sim.terrain[idx] + depth;
 
+    // See WATER_END_PULL_STRENGTH above -- computed once per active cell
+    // (not per neighbor) since it only depends on this cell's own
+    // position, not which neighbor is being considered.
+    const hasEnd = sim.end != null;
+    const distToEnd = hasEnd
+      ? Math.hypot(col * sim.cellSize + sim.cellSize / 2 - sim.end.x, row * sim.cellSize + sim.cellSize / 2 - sim.end.y)
+      : 0;
+
     let candidateCount = 0;
     let totalIdeal = 0;
     for (let n = 0; n < WATER_NEIGHBOR_OFFSETS.length; n += 1) {
@@ -581,7 +617,11 @@ function stepWaterSimOnce(sim, equalizeFactor) {
       const nIdx = waterCellIndex(sim, nCol, nRow);
       if (sim.blocked[nIdx]) continue;
       const neighborSurface = sim.terrain[nIdx] + sim.depth[nIdx];
-      const diff = surface - neighborSurface;
+      let diff = surface - neighborSurface;
+      if (hasEnd) {
+        const neighborDistToEnd = Math.hypot(nCol * sim.cellSize + sim.cellSize / 2 - sim.end.x, nRow * sim.cellSize + sim.cellSize / 2 - sim.end.y);
+        diff += Math.max(0, WATER_END_PULL_STRENGTH * (distToEnd - neighborDistToEnd));
+      }
       // A pair this close to level is DONE, full stop -- no transfer,
       // and (critically) no wake either, regardless of how far `idx`'s
       // OTHER neighbors still are from level. This is the only thing
