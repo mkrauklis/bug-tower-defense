@@ -168,6 +168,7 @@ const FULL_LOAD_ORDER = [
   'js/map.js',
   'js/wildlife.js',
   'js/enemies.js',
+  'water-lab/engine.js',
   'js/flood.js',
   'js/ui.js',
   'js/game.js',
@@ -592,7 +593,7 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       resetFlood, updateFlood, drainFloodInRadius, getFloodGoalDamage, getFloodSourceRate,
       getFloodSourceCells, getFloodLevel, setFloodLevel, worldToFloodCell, getFloodCellsInRadius,
       getWettestCellInRadius, renderFlood,
-      FLOOD_COLS, FLOOD_ROWS, FLOOD_CELL_SIZE, FLOOD_CELL_MAX, FLOOD_MIN_LEVEL,
+      FLOOD_COLS, FLOOD_ROWS, FLOOD_CELL_SIZE, FLOOD_CELL_MAX,
       FLOOD_GOAL_DAMAGE_THRESHOLD, FLOOD_ROUND_DURATION, FLOOD_SHELLS_PER_DRAIN,
       // Stream/real-water-physics follow-up ("make the water follow a
       // stream that eventually connects to the sand castle" + "make water
@@ -601,7 +602,7 @@ function loadFullGameContext({ localStorageStore = {} } = {}) {
       // the lowest ground.
       buildFloodTerrain, getFloodTerrainHeight,
       getFloodChannelDepth: (col, row) => floodChannelDepth[row * FLOOD_COLS + col],
-      FLOOD_CHANNEL_DEPTH, FLOOD_CHANNEL_WIDTH, FLOOD_GLOBAL_TILT, FLOOD_FLOW_RATE,
+      FLOOD_CHANNEL_DEPTH, FLOOD_CHANNEL_WIDTH, FLOOD_GLOBAL_TILT,
       updateTowerDrain,
       // Crab's own cosmetic attack-shot follow-up ("get rid of the random
       // thing the crabs use to attack and make it just a projectile" --

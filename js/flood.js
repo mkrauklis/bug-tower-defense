@@ -6,8 +6,16 @@
 // "replace the core mechanic" and "drain it in a radius" (how Crab towers
 // fight it); then "make the water follow a stream that eventually
 // connects to the sand castle" and "make water behave like actual water
-// physics" replaced the original random-walk spread below with a real
-// heightmap-driven flow model.
+// physics" replaced the original random-walk spread with a real
+// heightmap-driven flow model; most recently, "make the first map and add
+// it to the game" -- answered as "replace flood.js's engine everywhere" --
+// swapped this file's own hand-rolled 4-neighbor flow/active-scan code for
+// water-lab/engine.js's more capable one (8-neighbor diagonal spread, an
+// active-cell list instead of a flat whole-grid scan every tick, several
+// substeps per tick so a correction can travel more than one cell per
+// frame). See water-lab/engine.js's own header for that engine's own
+// design notes; this file only wires it up and keeps Sand Castle's actual
+// gameplay numbers/rendering exactly as tuned before the swap.
 //
 // This REPLACES TIDE_ROSTER/enemies.js's walking-enemy mechanic for every
 // mode EXCEPT Sandbox -- Archery Range keeps the old discrete-enemy dummy-
@@ -19,11 +27,11 @@
 // Model: every cell has a fixed terrain HEIGHT (buildFloodTerrain() below
 // -- a shallow valley carved along the map's own stream polyline,
 // SAND_CASTLE_STREAM in map.js, plus a gentle overall tilt toward the
-// castle) and a water LEVEL (0..FLOOD_CELL_MAX) that rises as water is
-// added. Water is continuously added at source cells along the map's own
-// spawn edge, then every tick flows from each cell to any lower neighbor
-// in proportion to the actual SURFACE height difference (terrain + water,
-// the same "water finds its own level" rule real water follows) --
+// castle) and a water DEPTH (floodSim.depth, clamped to FLOOD_CELL_MAX --
+// see updateFlood) that rises as water is added. Water is continuously
+// added at source cells along the map's own spawn edge, then water-lab's
+// own stepWaterSim() flows it from each cell to any lower neighbor in
+// proportion to the actual SURFACE height difference (terrain + water) --
 // because the stream's own channel is the lowest ground on the map, water
 // naturally collects and travels along it rather than needing a hand-
 // tuned "bias toward the goal" pick, and it still eventually reaches the
@@ -35,10 +43,24 @@
 // the same thing they always did, just applied to water instead of enemy
 // HP), and the castle takes damage proportional to how flooded its own
 // footprint gets.
+//
+// Deliberately NOT reused from water-lab/engine.js: its own end-marker
+// sink/pull (setWaterSimEnd/drainWaterEnd/WATER_END_PULL_STRENGTH) -- those
+// exist for water-lab's own design-tool castle, which has no other way to
+// lose water. Sand Castle's real castle is a purely passive damage zone;
+// water only ever leaves via a player-placed Crab tower's drain. Porting
+// the sink/pull over would let the castle clear itself regardless of tower
+// placement, undermining the entire point of the mode.
 
 const FLOOD_CELL_SIZE = 20;
 const FLOOD_COLS = Math.ceil(MAP_WORLD_WIDTH / FLOOD_CELL_SIZE);
 const FLOOD_ROWS = Math.ceil(MAP_WORLD_HEIGHT / FLOOD_CELL_SIZE);
+// water-lab's own depth is intentionally unclamped (a pool can keep
+// getting deeper). Sand Castle's tuned damage numbers
+// (FLOOD_GOAL_DAMAGE_THRESHOLD) and render tiers (FLOOD_DEPTH_TIERS'
+// `min` fractions) both assume the old 0..100 ceiling, so updateFlood()
+// re-clamps depth to it every tick -- the same "danger can only climb so
+// high" ceiling the original tier-capped level always had.
 const FLOOD_CELL_MAX = 100;
 
 // Terrain heightmap shape (see buildFloodTerrain()): how much lower the
@@ -50,15 +72,6 @@ const FLOOD_CELL_MAX = 100;
 const FLOOD_CHANNEL_DEPTH = 60;
 const FLOOD_CHANNEL_WIDTH = 50;
 const FLOOD_GLOBAL_TILT = 30;
-
-// A cell won't bother computing outflow below this level at all -- purely
-// a performance/cleanliness floor (skips dry cells fast), not a direction
-// gate any more (the terrain heightmap is what decides direction now).
-const FLOOD_MIN_LEVEL = 0.05;
-// Rate constant for surface-equalizing flow: the per-tick transfer toward
-// a given lower neighbor is (surface height difference) * this * dt --
-// bigger surface differences flow faster, same as real water pressure.
-const FLOOD_FLOW_RATE = 0.6;
 
 const FLOOD_GOAL_DAMAGE_THRESHOLD = 25; // per-cell level before the castle starts actually taking damage
 const FLOOD_GOAL_DAMAGE_RATE = 0.09; // health lost per second, per unit of excess level, summed across the castle's footprint
@@ -79,27 +92,15 @@ const FLOOD_ROUND_DURATION = 25;
 // replaces the old per-kill bounty economy (there's nothing left to kill).
 const FLOOD_SHELLS_PER_DRAIN = 0.12;
 
-let floodGrid = new Float32Array(FLOOD_COLS * FLOOD_ROWS);
-// A scratch buffer for this tick's net inflow/outflow (see updateFlood()):
-// every cell's outflow is computed from a single start-of-tick snapshot
-// and only applied to floodGrid once every cell has been considered, so
-// water flowing out of cell A into cell B this tick can't also flow out
-// of B again in the very same tick -- the standard "double buffer" fix
-// for exactly the directional bias/instability an in-place update would
-// otherwise introduce once a cell can push to more than one neighbor at
-// once.
-let floodDelta = new Float32Array(FLOOD_COLS * FLOOD_ROWS);
-// Fixed per-cell terrain height (buildFloodTerrain() below) -- lower
-// along the map's own stream bed, generally lower toward the castle.
-// Water flows toward a lower SURFACE (terrain + water level), so this is
-// what actually steers the flood toward/along the stream; it's static
-// for a given map, rebuilt only when resetFlood() runs (a fresh run, or
-// switching maps), not every tick.
-let floodTerrain = new Float32Array(FLOOD_COLS * FLOOD_ROWS);
-// Just the channel-carving component of floodTerrain, kept separately
-// purely so the visual streambed tint (renderFloodStreambed below) can
-// show the actual carved channel shape without the general shore-to-
-// castle tilt also painting a tint gradient across the whole map.
+// The water-lab sim backing this grid -- floodSim.depth/floodSim.terrain/
+// floodSim.blocked ARE the old floodGrid/floodTerrain/per-cell obstacle
+// check now, just living on a water-lab sim object instead of their own
+// standalone arrays. floodChannelDepth is kept as its own separate array,
+// same role it always had: purely so the visual streambed tint
+// (renderFloodStreambed below) can show the carved channel shape without
+// the general shore-to-castle tilt also painting a tint gradient across
+// the whole map.
+let floodSim = createWaterSim(FLOOD_COLS, FLOOD_ROWS, FLOOD_CELL_SIZE);
 let floodChannelDepth = new Float32Array(FLOOD_COLS * FLOOD_ROWS);
 
 function floodIndex(col, row) {
@@ -107,33 +108,40 @@ function floodIndex(col, row) {
 }
 
 function isValidFloodCell(col, row) {
-  return col >= 0 && col < FLOOD_COLS && row >= 0 && row < FLOOD_ROWS;
+  return waterInBounds(floodSim, col, row);
 }
 
 function floodCellCenter(col, row) {
-  return { x: col * FLOOD_CELL_SIZE + FLOOD_CELL_SIZE / 2, y: row * FLOOD_CELL_SIZE + FLOOD_CELL_SIZE / 2 };
+  return waterCellCenter(floodSim, col, row);
 }
 
 function worldToFloodCell(x, y) {
-  return { col: Math.floor(x / FLOOD_CELL_SIZE), row: Math.floor(y / FLOOD_CELL_SIZE) };
+  return worldToWaterCell(floodSim, x, y);
 }
 
 // Driftwood blocks the flood exactly like it blocks tower placement --
-// isPointInObstacle (map.js) already reads the active map's own
-// MAP_OBSTACLES, so this stays correct across any future map with its own
-// obstacle layout, not just Sand Castle's.
+// floodSim.blocked is populated from isPointInObstacle (map.js, which
+// already reads the active map's own MAP_OBSTACLES) once per
+// buildFloodTerrain() call, not recomputed live, since obstacles are
+// static for a given map.
 function isFloodCellBlocked(col, row) {
-  const { x, y } = floodCellCenter(col, row);
-  return isPointInObstacle(x, y);
+  if (!isValidFloodCell(col, row)) return false;
+  return floodSim.blocked[floodIndex(col, row)] === 1;
 }
 
 function getFloodLevel(col, row) {
   if (!isValidFloodCell(col, row)) return 0;
-  return floodGrid[floodIndex(col, row)];
+  return floodSim.depth[floodIndex(col, row)];
 }
 
 function setFloodLevel(col, row, value) {
-  floodGrid[floodIndex(col, row)] = Math.max(0, Math.min(FLOOD_CELL_MAX, value));
+  if (!isValidFloodCell(col, row)) return;
+  floodSim.depth[floodIndex(col, row)] = Math.max(0, Math.min(FLOOD_CELL_MAX, value));
+  // water-lab's engine only examines cells in its own active list each
+  // tick (unlike this file's old whole-grid scan, which considered every
+  // cell regardless) -- without this, a cell set directly here would sit
+  // inert forever, never flowing, since nothing else would ever notice it.
+  wakeWaterCell(floodSim, col, row);
 }
 
 // Minimum distance from (px, py) to the segment (x1,y1)-(x2,y2) -- the
@@ -159,19 +167,20 @@ function distanceToPolyline(px, py, points) {
   return min;
 }
 
-// Builds the flood's own terrain heightmap -- see this file's header
-// comment for the overall shape. Two additive components: a shallow,
-// smooth-walled valley carved along the active map's own `stream`
-// polyline (SAND_CASTLE_STREAM, map.js) -- lower at the stream's own
-// centerline, leveling off to 0 beyond FLOOD_CHANNEL_WIDTH -- plus a
-// gentle overall tilt from the shore (x=0) down toward the castle's own
-// x position, so a spillover outside the channel still generally trends
-// toward the castle instead of just sideways. A map with no `stream` of
-// its own (only Archery Range right now, which never runs the flood at
-// all) gets flat terrain -- every height stays 0, same as before this
-// heightmap existed.
+// Builds the flood's own terrain heightmap and obstacle mask -- see this
+// file's header comment for the overall shape. Two additive height
+// components: a shallow, smooth-walled valley carved along the active
+// map's own `stream` polyline (SAND_CASTLE_STREAM, map.js) -- lower at the
+// stream's own centerline, leveling off to 0 beyond FLOOD_CHANNEL_WIDTH --
+// plus a gentle overall tilt from the shore (x=0) down toward the castle's
+// own x position, so a spillover outside the channel still generally
+// trends toward the castle instead of just sideways. A map with no
+// `stream` of its own (only Archery Range right now, which never runs the
+// flood at all) gets flat terrain -- every height stays 0, same as before
+// this heightmap existed.
 function buildFloodTerrain() {
   const stream = getActiveMap().stream;
+  const hasStream = Boolean(stream && stream.length > 1);
   const goal = MAP_GOAL;
   const tiltSpan = goal ? Math.max(1, goal.x) : MAP_WORLD_WIDTH;
   for (let row = 0; row < FLOOD_ROWS; row += 1) {
@@ -179,25 +188,25 @@ function buildFloodTerrain() {
       const { x, y } = floodCellCenter(col, row);
       const idx = floodIndex(col, row);
       let channelDepth = 0;
-      if (stream && stream.length > 1) {
+      if (hasStream) {
         const dist = distanceToPolyline(x, y, stream);
         const falloff = Math.max(0, 1 - dist / FLOOD_CHANNEL_WIDTH);
         channelDepth = FLOOD_CHANNEL_DEPTH * falloff * falloff;
       }
-      const tilt = goal ? FLOOD_GLOBAL_TILT * Math.min(1, x / tiltSpan) : 0;
+      const tilt = hasStream ? FLOOD_GLOBAL_TILT * Math.min(1, x / tiltSpan) : 0;
       floodChannelDepth[idx] = channelDepth;
-      floodTerrain[idx] = -tilt - channelDepth;
+      floodSim.terrain[idx] = -tilt - channelDepth;
+      floodSim.blocked[idx] = isPointInObstacle(x, y) ? 1 : 0;
     }
   }
 }
 
 function getFloodTerrainHeight(col, row) {
-  return floodTerrain[floodIndex(col, row)];
+  return floodSim.terrain[floodIndex(col, row)];
 }
 
 function resetFlood() {
-  floodGrid.fill(0);
-  floodDelta.fill(0);
+  floodSim = createWaterSim(FLOOD_COLS, FLOOD_ROWS, FLOOD_CELL_SIZE);
   buildFloodTerrain();
 }
 
@@ -221,80 +230,28 @@ function getFloodSourceCells() {
   return cells;
 }
 
-const FLOOD_NEIGHBOR_OFFSETS = [
-  { dc: -1, dr: 0 },
-  { dc: 1, dr: 0 },
-  { dc: 0, dr: -1 },
-  { dc: 0, dr: 1 },
-];
-
-// One cell's own outflow step ("actual water physics": water flows
-// toward a lower SURFACE -- terrain height plus however much water is
-// already sitting there -- not just a lower raw water level, and not a
-// single random pick any more). Reads only from the start-of-tick
-// snapshot already sitting in floodGrid (nothing has been applied yet
-// this tick -- see updateFlood()) and accumulates into floodDelta, which
-// is applied to every cell at once after every cell has been considered.
-function accumulateOutflow(col, row, deltaSeconds) {
-  const level = floodGrid[floodIndex(col, row)];
-  if (level <= FLOOD_MIN_LEVEL) return;
-
-  const surface = getFloodTerrainHeight(col, row) + level;
-  let totalOut = 0;
-  const outflows = [];
-  FLOOD_NEIGHBOR_OFFSETS.forEach(({ dc, dr }) => {
-    const nCol = col + dc;
-    const nRow = row + dr;
-    if (!isValidFloodCell(nCol, nRow) || isFloodCellBlocked(nCol, nRow)) return;
-    const nIdx = floodIndex(nCol, nRow);
-    const neighborSurface = getFloodTerrainHeight(nCol, nRow) + floodGrid[nIdx];
-    const diff = surface - neighborSurface;
-    if (diff <= 0) return;
-    // Capped per-neighbor at a quarter of this cell's own level -- with
-    // up to 4 neighbors each capped the same way, total outflow this tick
-    // can never exceed the water actually here, however steep the
-    // surrounding surface drop is.
-    const flow = Math.min(diff * FLOOD_FLOW_RATE * deltaSeconds, level * 0.25);
-    if (flow <= 0) return;
-    outflows.push({ idx: nIdx, flow });
-    totalOut += flow;
-  });
-  if (totalOut <= 0) return;
-
-  const idx = floodIndex(col, row);
-  floodDelta[idx] -= totalOut;
-  outflows.forEach(({ idx: nIdx, flow }) => {
-    floodDelta[nIdx] += flow;
-  });
-}
-
 // Called once per update() tick (always a fixed 1/60s slice -- see
-// game.js's own loop()). Source cells fill first (applied directly --
-// there's nothing to double-buffer about adding water, only about
-// cells trading it with each other), then every cell's outflow is
-// computed from one shared snapshot and applied all at once, so water
-// leaving cell A into cell B this tick can't also leave B again in the
-// very same tick (the bias/instability an in-place update would
-// otherwise risk now that a cell can push to more than one neighbor).
+// game.js's own loop()). Source cells fill first (addWaterAtCell wakes
+// them for the flow step below), then water-lab's own stepWaterSim()
+// handles every cell's surface-equalizing outflow (8-neighbor diagonal
+// spread, several substeps per call -- see water-lab/engine.js's own
+// header for why). Depth is re-clamped to FLOOD_CELL_MAX afterward -- see
+// that constant's own comment for why Sand Castle keeps a ceiling water-
+// lab's own engine doesn't impose by itself.
 function updateFlood(deltaSeconds, round) {
   const sourceCells = getFloodSourceCells();
   if (sourceCells.length > 0) {
     const perCellRate = getFloodSourceRate(round) / sourceCells.length;
     sourceCells.forEach(({ col, row }) => {
-      setFloodLevel(col, row, getFloodLevel(col, row) + perCellRate * deltaSeconds);
+      addWaterAtCell(floodSim, col, row, perCellRate * deltaSeconds);
     });
   }
 
-  floodDelta.fill(0);
-  for (let row = 0; row < FLOOD_ROWS; row += 1) {
-    for (let col = 0; col < FLOOD_COLS; col += 1) {
-      if (isFloodCellBlocked(col, row)) continue;
-      accumulateOutflow(col, row, deltaSeconds);
-    }
-  }
-  for (let i = 0; i < floodGrid.length; i += 1) {
-    if (floodDelta[i] === 0) continue;
-    floodGrid[i] = Math.max(0, Math.min(FLOOD_CELL_MAX, floodGrid[i] + floodDelta[i]));
+  stepWaterSim(floodSim, deltaSeconds, WATER_FLOW_RATE_DEFAULT);
+
+  const { depth } = floodSim;
+  for (let i = 0; i < depth.length; i += 1) {
+    if (depth[i] > FLOOD_CELL_MAX) depth[i] = FLOOD_CELL_MAX;
   }
 }
 
@@ -323,7 +280,11 @@ function getFloodCellsInRadius(x, y, radius) {
 // tower with nothing to drain nearby (no water in range at all) correctly
 // does nothing. Returns the amount actually removed (bounded by what was
 // really there), which callers use to credit Shells 1-for-1 with real
-// drainage, not a tower's theoretical max.
+// drainage, not a tower's theoretical max. Drained cells are woken so
+// water-lab's own flow step notices the sudden depth drop and pulls more
+// in from just outside the radius next tick, instead of leaving a hole
+// nothing flows into until something else wakes it (same reason
+// water-lab's own drainWaterEnd wakes every cell it touches).
 function drainFloodInRadius(x, y, radius, drainPerSecond, deltaSeconds) {
   const cells = getFloodCellsInRadius(x, y, radius);
   if (cells.length === 0) return 0;
@@ -331,10 +292,12 @@ function drainFloodInRadius(x, y, radius, drainPerSecond, deltaSeconds) {
   let totalDrained = 0;
   cells.forEach(({ col, row }) => {
     const idx = floodIndex(col, row);
-    const current = floodGrid[idx];
+    const current = floodSim.depth[idx];
     const actual = Math.min(current, perCellBudget);
-    floodGrid[idx] = current - actual;
+    if (actual <= 0) return;
+    floodSim.depth[idx] = current - actual;
     totalDrained += actual;
+    wakeWaterCell(floodSim, col, row);
   });
   return totalDrained;
 }
@@ -363,7 +326,9 @@ function getWettestCellInRadius(x, y, radius) {
 // excess-over-threshold unit across its own footprint (MAP_GOAL's own
 // circle), so a castle surrounded by a deep flood bleeds fast while a
 // lightly-splashed one barely notices, rather than either a flat per-leak
-// hit or an all-or-nothing threshold.
+// hit or an all-or-nothing threshold. Purely a read -- the castle is a
+// passive damage zone, never a sink (see this file's header comment);
+// only a Crab tower's own drainFloodInRadius above ever removes water.
 function getFloodGoalDamage(deltaSeconds) {
   if (!MAP_GOAL) return 0;
   const cells = getFloodCellsInRadius(MAP_GOAL.x, MAP_GOAL.y, MAP_GOAL.radius);
@@ -428,6 +393,21 @@ function floodFoamHash(i, s, salt) {
 // edge up into something irregular.
 const FLOOD_FOAM_FLECKS_PER_CELL = 4;
 
+// The 8 directions a leading-edge cell's own "am I bordering a much drier
+// neighbor" check below scans -- matches water-lab/engine.js's own
+// WATER_NEIGHBOR_OFFSETS (diagonals included) so the foam line traces the
+// flood's real spread shape, not just its 4-neighbor silhouette.
+const FLOOD_RENDER_NEIGHBOR_OFFSETS = [
+  { dc: -1, dr: 0 },
+  { dc: 1, dr: 0 },
+  { dc: 0, dr: -1 },
+  { dc: 0, dr: 1 },
+  { dc: -1, dr: -1 },
+  { dc: 1, dr: -1 },
+  { dc: -1, dr: 1 },
+  { dc: 1, dr: 1 },
+];
+
 // Direct follow-up request ("make water behave like actual water
 // physics... IS IT THAT HARD"): the simulation itself was already a real
 // heightmap flow model (see this file's own header comment) well before
@@ -471,6 +451,7 @@ function renderFlood(ctx) {
   const radius = FLOOD_CELL_SIZE * 0.8;
   const shimmer = Math.sin(animationTime * 1.6) * 0.07;
   const leadingEdgeCells = [];
+  const { depth } = floodSim;
 
   for (let t = 0; t < FLOOD_DEPTH_TIERS.length; t += 1) {
     const tier = FLOOD_DEPTH_TIERS[t];
@@ -479,7 +460,7 @@ function renderFlood(ctx) {
     ctx.beginPath();
     for (let row = 0; row < FLOOD_ROWS; row += 1) {
       for (let col = 0; col < FLOOD_COLS; col += 1) {
-        const level = floodGrid[floodIndex(col, row)];
+        const level = depth[floodIndex(col, row)];
         if (level <= 1) continue;
         const fill = level / FLOOD_CELL_MAX;
         if (fill < tier.min) continue;
@@ -492,11 +473,11 @@ function renderFlood(ctx) {
         // leading edge -- checking at every tier would just re-add the
         // same cell up to 3 times.
         if (fill < nextMin) {
-          for (let i = 0; i < FLOOD_NEIGHBOR_OFFSETS.length; i += 1) {
-            const nCol = col + FLOOD_NEIGHBOR_OFFSETS[i].dc;
-            const nRow = row + FLOOD_NEIGHBOR_OFFSETS[i].dr;
+          for (let i = 0; i < FLOOD_RENDER_NEIGHBOR_OFFSETS.length; i += 1) {
+            const nCol = col + FLOOD_RENDER_NEIGHBOR_OFFSETS[i].dc;
+            const nRow = row + FLOOD_RENDER_NEIGHBOR_OFFSETS[i].dr;
             if (!isValidFloodCell(nCol, nRow)) continue;
-            if (level - floodGrid[floodIndex(nCol, nRow)] > FLOOD_CELL_MAX * 0.12) {
+            if (level - depth[floodIndex(nCol, nRow)] > FLOOD_CELL_MAX * 0.12) {
               leadingEdgeCells.push({ x, y });
               break;
             }
