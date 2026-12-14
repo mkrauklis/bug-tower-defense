@@ -87,23 +87,60 @@ function drawWaterTopology(ctx, sim) {
   ctx.stroke(contours);
 }
 
+// Direct report: "the checkerboard area in the middle is flickering like
+// crazy." Traced to a thin, nearly-flat seep fringe where cells' own
+// steady-state depths (confirmed directly) ride right around
+// WATER_MIN_DEPTH, oscillating by only ~0.001-0.002 tick to tick -- a
+// tiny, bounded wobble physically, but drawWaterDepth's old
+// `depth <= WATER_MIN_DEPTH` cutoff drew/skipped the whole cell as a
+// single on/off switch, so that tiny wobble was popping cells fully in
+// and out of view every few frames: a checkerboard flicker, not a
+// physics instability. Fixing the physics (damping outflow near the
+// threshold) didn't move the equilibrium point away from the threshold,
+// so it still happened. A first attempt bucketed the fade into a
+// handful of discrete sub-bands (reusing the main bands' own
+// one-Path2D-per-band batching technique) -- that just relocated the
+// same problem to each bucket's own edge: with a whole fringe's worth of
+// cells spread across a range of near-threshold depths, some of them
+// always ride one of THOSE edges instead (confirmed: 147 cells still
+// flickering, just at different depths than before). Any finite number
+// of discrete buckets has this problem. The actual fix is to not bucket
+// this zone at all: alpha is a continuous function of depth with no
+// edge anywhere to oscillate across, drawn per-cell (individually, not
+// batched) only for the narrow band of cells it applies to -- the
+// fringe is a small fraction of the grid, so the per-cell fillRect cost
+// here is negligible; the bulk of the water below still goes through
+// the batched Path2D bands further down, untouched.
+const WATER_FADE_ZONE_DEPTH = WATER_MIN_DEPTH * 2.5; // fully faded in by here -- comfortably past the observed ~0.0092-0.0104 wobble
+const WATER_FADE_MAX_ALPHA = 0.5; // matches the main bands' own alpha at t=0 (see lerp(0.5, 0.97, t) below)
+
 // Water pass: same single-path-per-band technique, this time bucketed by
 // depth/maxDisplayDepth instead of elevation. `maxDisplayDepth` is a pure
 // display calibration (how deep counts as "fully dark" on screen), not a
 // simulation limit -- the engine itself never caps depth.
 function drawWaterDepth(ctx, sim, maxDisplayDepth) {
   const bandPaths = new Array(WATER_BAND_COUNT);
+  ctx.fillStyle = `rgb(${WATER_SHALLOW_COLOR.join(', ')})`;
   for (let row = 0; row < sim.rows; row += 1) {
     for (let col = 0; col < sim.cols; col += 1) {
       const idx = row * sim.cols + col;
       const depth = sim.depth[idx];
-      if (depth <= WATER_MIN_DEPTH) continue;
+      if (depth <= 0) continue;
+      const x = col * sim.cellSize;
+      const y = row * sim.cellSize;
+      if (depth < WATER_FADE_ZONE_DEPTH) {
+        const alpha = Math.min(1, depth / WATER_FADE_ZONE_DEPTH) * WATER_FADE_MAX_ALPHA;
+        ctx.globalAlpha = alpha;
+        ctx.fillRect(x, y, sim.cellSize, sim.cellSize);
+        continue;
+      }
       const t = Math.max(0, Math.min(1, depth / maxDisplayDepth));
       const band = Math.min(WATER_BAND_COUNT - 1, Math.floor(t * WATER_BAND_COUNT));
       if (!bandPaths[band]) bandPaths[band] = new Path2D();
-      bandPaths[band].rect(col * sim.cellSize, row * sim.cellSize, sim.cellSize, sim.cellSize);
+      bandPaths[band].rect(x, y, sim.cellSize, sim.cellSize);
     }
   }
+  ctx.globalAlpha = 1;
   for (let band = 0; band < WATER_BAND_COUNT; band += 1) {
     if (!bandPaths[band]) continue;
     const t = (band + 0.5) / WATER_BAND_COUNT;

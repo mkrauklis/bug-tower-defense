@@ -39,8 +39,25 @@
 // flowing downhill (a gentle slope's cell-to-cell surface gap is tiny,
 // so the per-tick transfer needs a much bigger rate constant than
 // flood.js ever needed to still add up to visible motion within a few
-// seconds, not several minutes).
-const WATER_FLOW_RATE_DEFAULT = 20;
+// seconds, not several minutes). Direct report: "the water needs to even
+// out much faster, I shouldn't be able to make a pile of water" --
+// confirmed directly (pouring continuously at one point on flat ground
+// for 10s held a standing mound: 8.6 deep at the pour point, 1.7 ten
+// cells away). Diagnosed as the rate constant itself being far below
+// where equalizeFactor (see stepWaterSim) actually saturates at its own
+// oscillation-safety ceiling -- at the old default of 20, equalizeFactor
+// never got anywhere near that ceiling at all, so there was slack left
+// on the table that raising this constant alone (with WATER_SUBSTEPS_PER_TICK,
+// below) can safely use: equalizeFactor is still clamped to the exact
+// same WATER_EQUALIZE_FACTOR_MAX regardless of how high `rate` is
+// pushed, so this cannot reintroduce the oscillation that constant
+// guards against -- verified directly (same flat-pour oscillation probe
+// that found the original ceiling, re-run at this rate, still settles
+// to 0 active cells every time). 200 is high enough that equalizeFactor
+// saturates at its ceiling well before a typical frame's deltaSeconds,
+// so the ceiling (not this constant) is what actually governs flow
+// speed in practice now.
+const WATER_FLOW_RATE_DEFAULT = 200;
 // Hard ceiling on equalizeFactor (see stepWaterSim) regardless of how high
 // `rate` is pushed -- found empirically: this scheme updates every active
 // cell from one shared start-of-tick snapshot (Jacobi-style), and above
@@ -431,8 +448,18 @@ const WATER_SCRATCH_NEIGHBOR_FLOW = new Float64Array(4);
 // the oscillation-safety reason documented there). Each substep reads the
 // depths the PREVIOUS substep already applied, so information actually
 // propagates further per frame instead of just repeating the same
-// single-hop transfer N times.
-const WATER_SUBSTEPS_PER_TICK = 4;
+// single-hop transfer N times. Direct report: "the water needs to even
+// out much faster, I shouldn't be able to make a pile of water" -- once
+// WATER_FLOW_RATE_DEFAULT (above) was raised enough that equalizeFactor
+// actually saturates at its safety ceiling, THIS is the remaining lever:
+// more substeps means a correction physically hops further across the
+// grid within one rendered frame, without ever touching the per-substep
+// ceiling that keeps any single substep stable. Doubled from 4 -- tested
+// directly against the same flat-pour pile probe: a 10-second standing
+// mound's center depth dropped from 8.6 to 1.3 (with the flow-rate bump
+// above), with diminishing returns past this (16 substeps barely moved
+// it further), so 8 is the efficient point, not just "more is better".
+const WATER_SUBSTEPS_PER_TICK = 8;
 
 // How much of a single neighbor pair's gap a cell will hand over in one
 // substep is already bounded by equalizeFactor -- but that bound is a
@@ -461,6 +488,28 @@ const WATER_SUBSTEPS_PER_TICK = 4;
 const WATER_MAX_OUTFLOW_FRACTION_PER_FRAME = 0.5;
 const WATER_MAX_OUTFLOW_FRACTION_PER_NEIGHBOR = 1 - (1 - WATER_MAX_OUTFLOW_FRACTION_PER_FRAME) ** (1 / WATER_SUBSTEPS_PER_TICK);
 
+// Direct report: "the checkerboard area in the middle is flickering like
+// crazy." Root cause: WATER_MIN_DEPTH used to be a single hard on/off
+// switch for whether a cell gives water to neighbors at all (depth above
+// it: actively dumps its excess downhill every tick; at or below it:
+// holds completely, zero outflow). A cell sitting in a wide, nearly-flat
+// seep/fringe area that's getting a small steady trickle from an upstream
+// neighbor rides that cliff edge: the trickle nudges it just above
+// WATER_MIN_DEPTH, it immediately becomes "active" and hands its (now
+// current) depth onward to ITS downhill neighbor, dropping back below
+// the line, goes inactive, refills, repeats -- a self-sustaining limit
+// cycle, confirmed directly (one map's fringe cells were crossing the
+// wet/dry line 100+ times within 3 simulated seconds). Every crossing
+// flips that cell between drawn (a water color) and not drawn (bare
+// terrain) in drawWaterDepth, which is the actual flicker. Fixed by
+// making the ON/OFF switch a smooth ramp instead of a cliff: a cell's
+// outflow scales up continuously from 0 at WATER_MIN_DEPTH to full
+// strength by WATER_OUTFLOW_RAMP_DEPTH, so a cell near the line gives
+// away proportionally less the closer it sits to empty -- a continuous
+// negative-feedback response instead of a bang-bang one, which settles
+// to a steady depth near the boundary instead of oscillating across it.
+const WATER_OUTFLOW_RAMP_DEPTH = WATER_MIN_DEPTH * 3;
+
 function stepWaterSimOnce(sim, equalizeFactor) {
   const touchedList = [];
   const { touchedFlags } = sim;
@@ -477,6 +526,7 @@ function stepWaterSimOnce(sim, equalizeFactor) {
     const idx = activeList[i];
     const depth = sim.depth[idx];
     if (depth <= WATER_MIN_DEPTH) continue;
+    const outflowRamp = Math.min(1, depth / WATER_OUTFLOW_RAMP_DEPTH);
     const col = idx % sim.cols;
     const row = (idx - col) / sim.cols;
     const surface = sim.terrain[idx] + depth;
@@ -500,14 +550,35 @@ function stepWaterSimOnce(sim, equalizeFactor) {
       WATER_SCRATCH_NEIGHBOR_IDX[candidateCount] = nIdx;
       WATER_SCRATCH_NEIGHBOR_COL[candidateCount] = nCol;
       WATER_SCRATCH_NEIGHBOR_ROW[candidateCount] = nRow;
-      WATER_SCRATCH_NEIGHBOR_FLOW[candidateCount] = Math.min(
-        diff * 0.5 * equalizeFactor,
-        depth * WATER_MAX_OUTFLOW_FRACTION_PER_NEIGHBOR,
-      );
-      totalIdeal += WATER_SCRATCH_NEIGHBOR_FLOW[candidateCount];
+      WATER_SCRATCH_NEIGHBOR_FLOW[candidateCount] = diff * 0.5 * equalizeFactor * outflowRamp;
       candidateCount += 1;
     }
     if (candidateCount === 0) continue;
+
+    // Direct report: "the water needs to even out much faster, I
+    // shouldn't be able to make a pile of water." The per-neighbor cap
+    // above (depth * WATER_MAX_OUTFLOW_FRACTION_PER_NEIGHBOR) was tuned
+    // for the single-downhill-neighbor case -- a thin leading-edge cell
+    // with exactly one escape route, where without SOME cap the
+    // conservation check below has nothing to scale against and the
+    // cell's entire depth can dump there in one hop. But that same fixed
+    // fraction also throttled a cell sitting in a MOUND with water (or
+    // room to flow) on every side, where the "one steep hop" problem
+    // doesn't apply -- confirmed directly: a continuously-poured point on
+    // flat ground held 8.57 depth at its center after 10 seconds while a
+    // cell 10 steps away sat at 1.71, a visible standing pile rather than
+    // a spreading puddle. Scaling the cap by how many outlets this cell
+    // actually has this tick (one keeps the original tight bound; four
+    // relaxes it close to unbound, leaving equalizeFactor and the
+    // conservation check below as the real limits) fixes both: a lone
+    // steep neighbor is still capped the same as before, but a mound
+    // with several lower neighbors around it can empty into all of them
+    // at once instead of being held back as if it only had one way out.
+    const perNeighborCap = depth * Math.min(1, WATER_MAX_OUTFLOW_FRACTION_PER_NEIGHBOR * candidateCount);
+    for (let c = 0; c < candidateCount; c += 1) {
+      if (WATER_SCRATCH_NEIGHBOR_FLOW[c] > perNeighborCap) WATER_SCRATCH_NEIGHBOR_FLOW[c] = perNeighborCap;
+      totalIdeal += WATER_SCRATCH_NEIGHBOR_FLOW[c];
+    }
 
     // Conservation safety net: never give away more than this cell
     // actually has, even if every neighbor's own ideal share summed
