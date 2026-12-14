@@ -104,7 +104,7 @@ function bindSliderDisplay(input, display, decimals) {
 }
 bindSliderDisplay(el.pourRate, el.pourRateValue, 0);
 bindSliderDisplay(el.brushRadius, el.brushRadiusValue, 0);
-bindSliderDisplay(el.flowRate, el.flowRateValue, 2);
+bindSliderDisplay(el.flowRate, el.flowRateValue, 1);
 bindSliderDisplay(el.maxDepth, el.maxDepthValue, 0);
 
 // Faucet interaction: holding the mouse down pours continuously; a quick

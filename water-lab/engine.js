@@ -35,8 +35,21 @@
 // flood.js uses 0.6 at this same spot in its own flow formula, but that's
 // tuned for a multi-minute tower-defense round pacing it, not an
 // interactive toy someone is actively watching for tens of seconds --
-// bumped here so the Water Lab's own default settles noticeably faster.
-const WATER_FLOW_RATE_DEFAULT = 1.0;
+// bumped here so the Water Lab's own default actually looks like it's
+// flowing downhill (a gentle slope's cell-to-cell surface gap is tiny,
+// so the per-tick transfer needs a much bigger rate constant than
+// flood.js ever needed to still add up to visible motion within a few
+// seconds, not several minutes).
+const WATER_FLOW_RATE_DEFAULT = 20;
+// Hard ceiling on equalizeFactor (see stepWaterSim) regardless of how high
+// `rate` is pushed -- found empirically: this scheme updates every active
+// cell from one shared start-of-tick snapshot (Jacobi-style), and above
+// ~0.5 a flat test map stopped converging at all and instead locked into
+// a permanent tick-to-tick checkerboard oscillation (full depth one tick,
+// zero the next, forever -- every cell stuck "active"). 0.4 keeps a
+// comfortable margin below that boundary even when a lagged frame's
+// clamped dt pushes `rate * deltaSeconds` higher than usual.
+const WATER_EQUALIZE_FACTOR_MAX = 0.4;
 const WATER_MIN_DEPTH = 0.01;        // below this, a cell reads as dry for simulation purposes
 const WATER_FLOW_EPSILON = 1e-6;     // filters true floating-point noise only -- NOT a "is this still worth simulating" threshold, see WATER_SETTLE_HEIGHT_EPSILON
 // A neighbor pair whose SURFACE heights differ by less than this is
@@ -287,7 +300,7 @@ const WATER_SCRATCH_NEIGHBOR_FLOW = new Float64Array(4);
 // neighbor's share down together if their sum would exceed that.
 function stepWaterSim(sim, deltaSeconds, flowRate) {
   const rate = flowRate == null ? WATER_FLOW_RATE_DEFAULT : flowRate;
-  const equalizeFactor = Math.min(1, rate * deltaSeconds);
+  const equalizeFactor = Math.min(WATER_EQUALIZE_FACTOR_MAX, rate * deltaSeconds);
   const touchedList = [];
   const { touchedFlags } = sim;
 
