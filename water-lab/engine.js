@@ -32,10 +32,23 @@
 // takes cols/rows/cellSize however the caller wants them; nothing in here
 // assumes a fixed resolution.
 
-const WATER_FLOW_RATE_DEFAULT = 0.6; // same magnitude flood.js already validated in the real game
+// flood.js uses 0.6 at this same spot in its own flow formula, but that's
+// tuned for a multi-minute tower-defense round pacing it, not an
+// interactive toy someone is actively watching for tens of seconds --
+// bumped here so the Water Lab's own default settles noticeably faster.
+const WATER_FLOW_RATE_DEFAULT = 1.0;
 const WATER_MIN_DEPTH = 0.01;        // below this, a cell reads as dry for simulation purposes
-const WATER_FLOW_EPSILON = 0.0005;   // a proposed transfer smaller than this is just discarded (not worth tracking)
-const WATER_SETTLE_EPSILON = 0.02;   // a cell's total outflow below this doesn't count as "still churning" -- lets flat, settled pools go to sleep instead of being re-walked forever just for having water in them
+const WATER_FLOW_EPSILON = 1e-6;     // filters true floating-point noise only -- NOT a "is this still worth simulating" threshold, see WATER_SETTLE_HEIGHT_EPSILON
+// A neighbor pair whose SURFACE heights differ by less than this is
+// treated as already level -- no transfer, and neither cell gets woken
+// over this pair. This has to be a height-gap threshold, not a
+// transferred-flow-amount threshold: a flow-amount cutoff conflates "this
+// pair is basically equal" with "the flow-rate slider happens to make
+// this tick's share tiny", and the latter is true for every thin,
+// slow-spreading sheet long before it's actually level with its drier
+// neighbor -- that was the bug behind water visibly stalling instead of
+// spreading out to an even surface.
+const WATER_SETTLE_HEIGHT_EPSILON = 0.01;
 
 const WATER_TOPO_MIN_HEIGHT = -120;
 const WATER_TOPO_MAX_HEIGHT = 120;
@@ -233,18 +246,48 @@ function getTotalWaterVolume(sim) {
   return total;
 }
 
+// Scratch arrays for stepWaterSim's own per-cell neighbor pass -- at most
+// 4 neighbors, reused every cell/every tick instead of allocating a new
+// array per cell.
+const WATER_SCRATCH_NEIGHBOR_IDX = new Int32Array(4);
+const WATER_SCRATCH_NEIGHBOR_COL = new Int32Array(4);
+const WATER_SCRATCH_NEIGHBOR_ROW = new Int32Array(4);
+const WATER_SCRATCH_NEIGHBOR_FLOW = new Float64Array(4);
+
 // One simulation tick. Only cells in sim.activeList are examined; a cell
-// (or its neighbor) only re-enters next tick's active list if it moved a
-// non-negligible amount of water THIS tick (see WATER_SETTLE_EPSILON) --
-// so a pool that has fully leveled out stops costing anything at all,
-// even though it's still "wet". `touched`/`touchedFlags` are a second,
+// (or its neighbor) only re-enters next tick's active list if at least
+// one of its neighbor pairs is still more than WATER_SETTLE_HEIGHT_EPSILON
+// from level -- so a pool that has genuinely leveled out stops costing
+// anything at all, even though it's still "wet". `touched`/`touchedFlags` are a second,
 // separate active-style list scoped to just this tick: every index whose
 // `delta` actually got written needs its depth applied and its scratch
 // state cleared afterward, and tracking exactly that set (instead of
 // scanning the whole grid every tick) is what keeps a single step's cost
 // proportional to how much water is actually moving, not to map size.
+//
+// Flow rule, per lower neighbor: the amount that would make this PAIR's
+// surfaces equal is diff/2 (half the gap, since moving water only changes
+// depth -- surface moves 1-for-1 with it, on both sides of the pair).
+// `equalizeFactor` (derived from the flow-rate slider) takes a fraction of
+// that per tick, so two cells converge toward level gradually across
+// several ticks rather than snapping flat in one -- this is the part that
+// actually makes it "flow" rather than teleport. Earlier version of this
+// function instead capped each neighbor's share at `depth * 0.25` (a
+// fraction of the SOURCE cell's own depth, unrelated to how big the
+// surface gap actually was) -- harmless for a cell sitting in deep water,
+// but for a thin spreading sheet at the leading edge (small depth, but
+// still a real surface gap to a dry neighbor) that cap bound the outflow
+// to a tiny number well before the pair was anywhere near level, and a
+// flow-amount-based settle check then read that tiny outflow as "settled"
+// and put the cell to sleep -- the bug behind water visibly failing to
+// spread out and level off. The fix has two parts: size each neighbor's share off the actual
+// remaining gap (diff), not off the giving cell's own depth; the ONLY
+// depth-based limit left is the conservation check below (a cell can
+// never give away more than it currently holds), applied by scaling every
+// neighbor's share down together if their sum would exceed that.
 function stepWaterSim(sim, deltaSeconds, flowRate) {
   const rate = flowRate == null ? WATER_FLOW_RATE_DEFAULT : flowRate;
+  const equalizeFactor = Math.min(1, rate * deltaSeconds);
   const touchedList = [];
   const { touchedFlags } = sim;
 
@@ -263,7 +306,9 @@ function stepWaterSim(sim, deltaSeconds, flowRate) {
     const col = idx % sim.cols;
     const row = (idx - col) / sim.cols;
     const surface = sim.terrain[idx] + depth;
-    let totalOut = 0;
+
+    let candidateCount = 0;
+    let totalIdeal = 0;
     for (let n = 0; n < WATER_NEIGHBOR_OFFSETS.length; n += 1) {
       const nCol = col + WATER_NEIGHBOR_OFFSETS[n].dc;
       const nRow = row + WATER_NEIGHBOR_OFFSETS[n].dr;
@@ -272,19 +317,45 @@ function stepWaterSim(sim, deltaSeconds, flowRate) {
       if (sim.blocked[nIdx]) continue;
       const neighborSurface = sim.terrain[nIdx] + sim.depth[nIdx];
       const diff = surface - neighborSurface;
-      if (diff <= 0) continue;
-      const flow = Math.min(diff * rate * deltaSeconds, depth * 0.25);
-      if (flow <= WATER_FLOW_EPSILON) continue;
-      sim.delta[nIdx] += flow;
-      totalOut += flow;
-      touch(nIdx);
-      if (flow > WATER_SETTLE_EPSILON) wakeWaterCell(sim, nCol, nRow);
+      // A pair this close to level is DONE, full stop -- no transfer,
+      // and (critically) no wake either, regardless of how far `idx`'s
+      // OTHER neighbors still are from level. This is the only thing
+      // that decides whether a pair goes quiet; how big this tick's
+      // actual transfer rounds to (next) never factors into that.
+      if (diff <= WATER_SETTLE_HEIGHT_EPSILON) continue;
+      WATER_SCRATCH_NEIGHBOR_IDX[candidateCount] = nIdx;
+      WATER_SCRATCH_NEIGHBOR_COL[candidateCount] = nCol;
+      WATER_SCRATCH_NEIGHBOR_ROW[candidateCount] = nRow;
+      WATER_SCRATCH_NEIGHBOR_FLOW[candidateCount] = diff * 0.5 * equalizeFactor;
+      totalIdeal += WATER_SCRATCH_NEIGHBOR_FLOW[candidateCount];
+      candidateCount += 1;
+    }
+    if (candidateCount === 0) continue;
+
+    // Conservation safety net: never give away more than this cell
+    // actually has, even if every neighbor's own ideal share summed
+    // together would ask for more.
+    const scale = totalIdeal > depth ? depth / totalIdeal : 1;
+    let totalOut = 0;
+    for (let c = 0; c < candidateCount; c += 1) {
+      const flow = WATER_SCRATCH_NEIGHBOR_FLOW[c] * scale;
+      if (flow > WATER_FLOW_EPSILON) {
+        const nIdx = WATER_SCRATCH_NEIGHBOR_IDX[c];
+        sim.delta[nIdx] += flow;
+        totalOut += flow;
+        touch(nIdx);
+      }
+      // Still above the settle-height threshold even if this tick's own
+      // share rounded to ~0 (a slow flow-rate setting on a huge gap) --
+      // it needs re-checking next tick regardless, or it would never
+      // get the chance to keep closing that gap.
+      wakeWaterCell(sim, WATER_SCRATCH_NEIGHBOR_COL[c], WATER_SCRATCH_NEIGHBOR_ROW[c]);
     }
     if (totalOut > 0) {
       sim.delta[idx] -= totalOut;
       touch(idx);
-      if (totalOut > WATER_SETTLE_EPSILON) wakeWaterCell(sim, col, row);
     }
+    wakeWaterCell(sim, col, row); // at least one neighbor pair isn't level yet
   }
 
   for (let i = 0; i < touchedList.length; i += 1) {
