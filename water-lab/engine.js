@@ -253,6 +253,53 @@ function sculptTerrainBrush(sim, x, y, radiusPx, strengthPerSecond, deltaSeconds
   }
 }
 
+// Bulldozer/flatten brush -- direct follow-up request: Pile/Shovel are
+// both purely additive/subtractive, so sculpting a long winding channel
+// freehand (many overlapping falloff-shaped dabs) leaves a bumpy floor
+// with small irregular high points, not a smooth consistent grade -- and
+// a real streambed's water visibly snags and pools behind every one of
+// those bumps instead of running all the way down it. This brush instead
+// blends each affected cell's height TOWARD `targetHeight` (not away from
+// its current value by some amount), using the same radial falloff
+// weight as the other brushes, so repeated strokes along a path converge
+// on one consistent, bump-free height instead of accumulating more and
+// more unevenness. `strengthPerSecond` is how fast a cell at the brush's
+// own center converges (not how much it moves by) -- high enough that a
+// quick drag already mostly snaps to the target, same "hold to build up"
+// feel as the other brushes just far more decisive, since the point is
+// to commit to an exact number, not sculpt freehand.
+function sculptTerrainBulldozer(sim, x, y, radiusPx, targetHeight, strengthPerSecond, deltaSeconds) {
+  const convergeAll = Math.min(1, strengthPerSecond * deltaSeconds);
+  if (convergeAll <= 0) return;
+  const { col: centerCol, row: centerRow } = worldToWaterCell(sim, x, y);
+  const radiusCells = Math.max(1, Math.ceil(radiusPx / sim.cellSize));
+  for (let dRow = -radiusCells; dRow <= radiusCells; dRow += 1) {
+    for (let dCol = -radiusCells; dCol <= radiusCells; dCol += 1) {
+      const col = centerCol + dCol;
+      const row = centerRow + dRow;
+      if (!waterInBounds(sim, col, row)) continue;
+      const { x: cx, y: cy } = waterCellCenter(sim, col, row);
+      const dist = Math.hypot(cx - x, cy - y);
+      if (dist > radiusPx) continue;
+      const weight = (1 - dist / radiusPx) ** 2;
+      if (weight <= 0) continue;
+      const idx = waterCellIndex(sim, col, row);
+      const current = sim.terrain[idx];
+      setTerrainHeight(sim, col, row, current + (targetHeight - current) * weight * convergeAll);
+      wakeWaterCell(sim, col, row);
+    }
+  }
+}
+
+// Eyedropper -- samples the terrain height at a single point, for picking
+// up an existing flat area's exact height to feed back into the
+// Bulldozer brush above (so a new stretch of channel floor can be set to
+// match one that's already right, instead of guessing a number).
+function sampleTerrainHeight(sim, x, y) {
+  const { col, row } = worldToWaterCell(sim, x, y);
+  return getTerrainHeight(sim, col, row);
+}
+
 function getTotalWaterVolume(sim) {
   let total = 0;
   for (let i = 0; i < sim.depth.length; i += 1) total += sim.depth[i];
@@ -298,9 +345,45 @@ const WATER_SCRATCH_NEIGHBOR_FLOW = new Float64Array(4);
 // depth-based limit left is the conservation check below (a cell can
 // never give away more than it currently holds), applied by scaling every
 // neighbor's share down together if their sum would exceed that.
-function stepWaterSim(sim, deltaSeconds, flowRate) {
-  const rate = flowRate == null ? WATER_FLOW_RATE_DEFAULT : flowRate;
-  const equalizeFactor = Math.min(WATER_EQUALIZE_FACTOR_MAX, rate * deltaSeconds);
+// stepWaterSim runs the core update below more than once per call (see
+// stepWaterSim itself, further down) so water can meaningfully
+// redistribute across SEVERAL cells within one rendered frame, not just
+// hand off to its immediate neighbors -- without raising equalizeFactor's
+// own per-substep ceiling (still capped at WATER_EQUALIZE_FACTOR_MAX for
+// the oscillation-safety reason documented there). Each substep reads the
+// depths the PREVIOUS substep already applied, so information actually
+// propagates further per frame instead of just repeating the same
+// single-hop transfer N times.
+const WATER_SUBSTEPS_PER_TICK = 4;
+
+// How much of a single neighbor pair's gap a cell will hand over in one
+// substep is already bounded by equalizeFactor -- but that bound is a
+// FRACTION OF THE GAP, not of the cell's own depth, and on steep terrain
+// a thin film's gap to its downhill neighbor can be enormous relative to
+// how little water it actually holds. Direct report: "water flows
+// downhill way too fast, so fast it fragments into individual pixels."
+// Diagnosed as exactly this -- a thin leading-edge cell's entire depth
+// (its only candidate neighbor being the one steep downhill direction)
+// getting handed to that one neighbor, which looks like discrete droplets
+// hopping down a slope rather than a sheet flowing smoothly, since
+// neighboring cells along the slope don't all empty in the same instant.
+// Capping each PAIR's own transfer at a fraction of the giving cell's
+// CURRENT depth (independent of the conservation-scaling safety net
+// below, which only looks at the sum across all of a cell's neighbors)
+// forces that handoff across more than one substep instead, smoothing it
+// into a continuous-looking flow -- but since WATER_SUBSTEPS_PER_TICK
+// substeps run back-to-back within a single rendered frame, a cap that
+// only bounds ONE substep still lets repeated application drain most of
+// a cell within that same invisible-to-the-user frame (capping at 50%
+// per substep, 4 times over, is a ~94% drain overall). So this is solved
+// backward from the actually-visible target instead: cap the WHOLE
+// frame's worth of substeps at WATER_MAX_OUTFLOW_FRACTION_PER_FRAME, and
+// derive each substep's own share of that from
+// 1 - (1 - perSubstep)^WATER_SUBSTEPS_PER_TICK = perFrame.
+const WATER_MAX_OUTFLOW_FRACTION_PER_FRAME = 0.5;
+const WATER_MAX_OUTFLOW_FRACTION_PER_NEIGHBOR = 1 - (1 - WATER_MAX_OUTFLOW_FRACTION_PER_FRAME) ** (1 / WATER_SUBSTEPS_PER_TICK);
+
+function stepWaterSimOnce(sim, equalizeFactor) {
   const touchedList = [];
   const { touchedFlags } = sim;
 
@@ -339,7 +422,10 @@ function stepWaterSim(sim, deltaSeconds, flowRate) {
       WATER_SCRATCH_NEIGHBOR_IDX[candidateCount] = nIdx;
       WATER_SCRATCH_NEIGHBOR_COL[candidateCount] = nCol;
       WATER_SCRATCH_NEIGHBOR_ROW[candidateCount] = nRow;
-      WATER_SCRATCH_NEIGHBOR_FLOW[candidateCount] = diff * 0.5 * equalizeFactor;
+      WATER_SCRATCH_NEIGHBOR_FLOW[candidateCount] = Math.min(
+        diff * 0.5 * equalizeFactor,
+        depth * WATER_MAX_OUTFLOW_FRACTION_PER_NEIGHBOR,
+      );
       totalIdeal += WATER_SCRATCH_NEIGHBOR_FLOW[candidateCount];
       candidateCount += 1;
     }
@@ -391,4 +477,28 @@ function stepWaterSim(sim, deltaSeconds, flowRate) {
   finishedList.length = 0;
   sim.nextActiveList = finishedList;
   sim.nextActiveFlags = finishedFlags;
+  return sim.activeList.length > 0;
+}
+
+// Direct report: "when it's on top of itself, deeper water, it barely
+// flows at all." A single call to stepWaterSimOnce only ever lets a cell
+// exchange with its IMMEDIATE neighbors, using one shared start-of-step
+// snapshot -- so within one rendered frame, a correction can only ever
+// travel one cell's width, no matter how large equalizeFactor is. A wide,
+// already-mostly-level pool that's been poured into unevenly needs that
+// correction to propagate across MANY cells to look like it's actively
+// redistributing, which one substep's worth of "immediate neighbors only"
+// can't do. Running several substeps per call (WATER_SUBSTEPS_PER_TICK,
+// declared above), each reading the depths the previous substep just
+// wrote, lets that correction actually travel several cells per rendered
+// frame -- without ever raising any single substep's own equalizeFactor
+// past the oscillation-safety ceiling.
+function stepWaterSim(sim, deltaSeconds, flowRate) {
+  const rate = flowRate == null ? WATER_FLOW_RATE_DEFAULT : flowRate;
+  const subDeltaSeconds = deltaSeconds / WATER_SUBSTEPS_PER_TICK;
+  const equalizeFactor = Math.min(WATER_EQUALIZE_FACTOR_MAX, rate * subDeltaSeconds);
+  for (let s = 0; s < WATER_SUBSTEPS_PER_TICK; s += 1) {
+    const stillActive = stepWaterSimOnce(sim, equalizeFactor);
+    if (!stillActive) break; // fully settled -- no point spending the remaining substeps
+  }
 }

@@ -5,6 +5,18 @@
 const canvas = document.getElementById('sim-canvas');
 const ctx = canvas.getContext('2d');
 
+// Direct request: "scale to fill the screen" -- see editor.js's own copy
+// of this function for why it's sized explicitly in JS (matching
+// canvasPoint()'s getBoundingClientRect() math exactly) instead of via
+// CSS object-fit.
+function resizeCanvasToFit() {
+  const area = canvas.parentElement;
+  const scale = Math.min(area.clientWidth / canvas.width, area.clientHeight / canvas.height);
+  canvas.style.width = `${canvas.width * scale}px`;
+  canvas.style.height = `${canvas.height * scale}px`;
+}
+window.addEventListener('resize', resizeCanvasToFit);
+
 const el = {
   worldWidth: document.getElementById('world-width'),
   worldHeight: document.getElementById('world-height'),
@@ -38,6 +50,7 @@ function buildSim(cols, rows, cellSize, preset) {
   generatePresetTerrain(sim, preset, Date.now());
   canvas.width = cols * cellSize;
   canvas.height = rows * cellSize;
+  resizeCanvasToFit();
 }
 
 function rebuildFromControls() {
@@ -73,6 +86,7 @@ el.loadSavedBtn.addEventListener('click', () => {
   sim = createSimFromTopology(topo);
   canvas.width = sim.cols * sim.cellSize;
   canvas.height = sim.rows * sim.cellSize;
+  resizeCanvasToFit();
   el.worldWidth.value = sim.cols * sim.cellSize;
   el.worldHeight.value = sim.rows * sim.cellSize;
   el.cellSize.value = String(sim.cellSize);
@@ -86,6 +100,7 @@ el.importInput.addEventListener('change', async () => {
     sim = createSimFromTopology(topo);
     canvas.width = sim.cols * sim.cellSize;
     canvas.height = sim.rows * sim.cellSize;
+    resizeCanvasToFit();
     el.worldWidth.value = sim.cols * sim.cellSize;
     el.worldHeight.value = sim.rows * sim.cellSize;
     el.cellSize.value = String(sim.cellSize);

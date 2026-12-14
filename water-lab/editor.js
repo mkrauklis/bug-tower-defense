@@ -5,6 +5,23 @@
 const canvas = document.getElementById('editor-canvas');
 const ctx = canvas.getContext('2d');
 
+// Direct request: "scale to fill the screen". The sim itself always runs
+// at its true cols*cellSize resolution (canvas.width/height) -- this only
+// scales how big that renders on screen via CSS, same idea as a pixel-art
+// game upscaling its framebuffer. Letterboxed to the canvas area's own
+// aspect ratio (not stretched) so world-space stays undistorted, and
+// sized explicitly in JS rather than via CSS object-fit so the element's
+// own box exactly matches the visible content -- canvasPoint()'s
+// getBoundingClientRect()-based math would otherwise be off inside
+// object-fit's letterboxing margins.
+function resizeCanvasToFit() {
+  const area = canvas.parentElement;
+  const scale = Math.min(area.clientWidth / canvas.width, area.clientHeight / canvas.height);
+  canvas.style.width = `${canvas.width * scale}px`;
+  canvas.style.height = `${canvas.height * scale}px`;
+}
+window.addEventListener('resize', resizeCanvasToFit);
+
 const el = {
   newWidth: document.getElementById('new-width'),
   newHeight: document.getElementById('new-height'),
@@ -12,10 +29,14 @@ const el = {
   newMapBtn: document.getElementById('new-map-btn'),
   tilePileBtn: document.getElementById('tool-pile-btn'),
   toolShovelBtn: document.getElementById('tool-shovel-btn'),
+  toolBulldozerBtn: document.getElementById('tool-bulldozer-btn'),
+  toolEyedropperBtn: document.getElementById('tool-eyedropper-btn'),
   brushRadius: document.getElementById('brush-radius'),
   brushRadiusValue: document.getElementById('brush-radius-value'),
   brushStrength: document.getElementById('brush-strength'),
   brushStrengthValue: document.getElementById('brush-strength-value'),
+  targetHeight: document.getElementById('target-height'),
+  targetHeightValue: document.getElementById('target-height-value'),
   mapName: document.getElementById('map-name'),
   saveBtn: document.getElementById('save-btn'),
   savedSelect: document.getElementById('saved-select'),
@@ -28,13 +49,14 @@ const el = {
 };
 
 let sim = null;
-let tool = 'pile'; // 'pile' | 'shovel'
+let tool = 'pile'; // 'pile' | 'shovel' | 'bulldozer' | 'eyedropper'
 let testWaterEnabled = false;
 
 function buildFlatSim(cols, rows, cellSize) {
   sim = createWaterSim(cols, rows, cellSize);
   canvas.width = cols * cellSize;
   canvas.height = rows * cellSize;
+  resizeCanvasToFit();
 }
 
 el.newMapBtn.addEventListener('click', () => {
@@ -46,16 +68,19 @@ el.newMapBtn.addEventListener('click', () => {
   buildFlatSim(cols, rows, cellSize);
 });
 
-el.tilePileBtn.addEventListener('click', () => {
-  tool = 'pile';
-  el.tilePileBtn.classList.add('active');
-  el.toolShovelBtn.classList.remove('active');
-});
-el.toolShovelBtn.addEventListener('click', () => {
-  tool = 'shovel';
-  el.toolShovelBtn.classList.add('active');
-  el.tilePileBtn.classList.remove('active');
-});
+const TOOL_BUTTONS = {
+  pile: el.tilePileBtn,
+  shovel: el.toolShovelBtn,
+  bulldozer: el.toolBulldozerBtn,
+  eyedropper: el.toolEyedropperBtn,
+};
+
+function setTool(nextTool) {
+  tool = nextTool;
+  Object.entries(TOOL_BUTTONS).forEach(([name, btn]) => btn.classList.toggle('active', name === nextTool));
+}
+
+Object.entries(TOOL_BUTTONS).forEach(([name, btn]) => btn.addEventListener('click', () => setTool(name)));
 
 function bindSliderDisplay(input, display, decimals) {
   input.addEventListener('input', () => {
@@ -64,6 +89,7 @@ function bindSliderDisplay(input, display, decimals) {
 }
 bindSliderDisplay(el.brushRadius, el.brushRadiusValue, 0);
 bindSliderDisplay(el.brushStrength, el.brushStrengthValue, 0);
+bindSliderDisplay(el.targetHeight, el.targetHeightValue, 0);
 
 function refreshSavedOptions() {
   const names = listSavedTopologyNames();
@@ -88,6 +114,7 @@ function loadTopoIntoEditor(topo) {
   sim = createSimFromTopology(topo);
   canvas.width = sim.cols * sim.cellSize;
   canvas.height = sim.rows * sim.cellSize;
+  resizeCanvasToFit();
   el.newWidth.value = sim.cols * sim.cellSize;
   el.newHeight.value = sim.rows * sim.cellSize;
   el.newCellSize.value = String(sim.cellSize);
@@ -156,6 +183,16 @@ canvas.addEventListener('mousedown', (evt) => {
   cursorX = p.x;
   cursorY = p.y;
   hasCursor = true;
+  if (tool === 'eyedropper' && !testWaterEnabled) {
+    // One-shot sample, not a hold-to-build-up brush: pick up this point's
+    // height into "Bulldozer height" and switch straight to the Bulldozer
+    // tool, same as an eyedropper in any paint program.
+    const sampled = Math.round(sampleTerrainHeight(sim, p.x, p.y));
+    el.targetHeight.value = String(sampled);
+    el.targetHeightValue.textContent = String(sampled);
+    setTool('bulldozer');
+    return;
+  }
   isHeld = true;
 });
 canvas.addEventListener('mousemove', (evt) => {
@@ -172,6 +209,11 @@ window.addEventListener('mouseup', () => {
 });
 
 const EDITOR_POUR_RATE = 240;
+// How fast the Bulldozer brush snaps to its target height, independent of
+// the Pile/Shovel "Brush strength" slider (that slider's units are
+// height/second to ADD, which isn't what this tool does) -- high enough
+// that under a second of holding already reads as "set", not "sculpted".
+const BULLDOZER_CONVERGE_PER_SECOND = 6;
 
 let lastFrameTime = performance.now();
 
@@ -183,6 +225,8 @@ function frame(now) {
     const radius = Number(el.brushRadius.value);
     if (testWaterEnabled) {
       pourWaterBrush(sim, cursorX, cursorY, radius, EDITOR_POUR_RATE, dt);
+    } else if (tool === 'bulldozer') {
+      sculptTerrainBulldozer(sim, cursorX, cursorY, radius, Number(el.targetHeight.value), BULLDOZER_CONVERGE_PER_SECOND, dt);
     } else {
       const strength = Number(el.brushStrength.value) * (tool === 'pile' ? 1 : -1);
       sculptTerrainBrush(sim, cursorX, cursorY, radius, strength, dt);
@@ -197,9 +241,13 @@ function frame(now) {
     drawWaterTopology(ctx, sim);
   }
   if (hasCursor) {
-    const cursorColor = testWaterEnabled
-      ? 'rgba(180, 220, 255, 0.7)'
-      : (tool === 'pile' ? 'rgba(255, 210, 120, 0.8)' : 'rgba(255, 120, 120, 0.8)');
+    const TOOL_CURSOR_COLORS = {
+      pile: 'rgba(255, 210, 120, 0.8)',
+      shovel: 'rgba(255, 120, 120, 0.8)',
+      bulldozer: 'rgba(140, 220, 160, 0.8)',
+      eyedropper: 'rgba(220, 220, 255, 0.8)',
+    };
+    const cursorColor = testWaterEnabled ? 'rgba(180, 220, 255, 0.7)' : TOOL_CURSOR_COLORS[tool];
     drawBrushCursor(ctx, cursorX, cursorY, Number(el.brushRadius.value), cursorColor);
   }
 
