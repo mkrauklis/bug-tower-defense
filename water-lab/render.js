@@ -30,68 +30,64 @@ function lerpColor(colorA, colorB, t) {
   ];
 }
 
-// Topo terrain pass: buckets every cell into one of WATER_BAND_COUNT
-// elevation bands PER SIDE of sea level (one fill() per band, same
-// "accumulate a whole layer into a single path" trick flood.js's own
-// render settled on -- painting cell-by-cell would either be slow at this
-// resolution or, if alpha were involved, reintroduce the exact "string of
-// beads" compositing bug that fix was about). No contour lines at all --
-// see this file's own WATER_TOPO_LAND_LOW_COLOR/etc. comment for why
-// (color alone now carries the whole "how high/deep is this" signal).
-// Each side's own ramp is stretched across the ACTUAL min/max THIS
-// terrain reaches on that side of zero (same "use the real span, not a
-// fixed theoretical range" principle the previous single-ramp version
-// already established) -- a map that barely dips below sea level still
-// shows its shallow seafloor as clearly lighter-grey than its deepest
-// point, instead of both compressing into one fixed range's narrow slice.
-function drawWaterTopology(ctx, sim) {
-  let minHeight = Infinity;
-  let maxHeight = -Infinity;
-  for (let i = 0; i < sim.terrain.length; i += 1) {
-    const h = sim.terrain[i];
-    if (h < minHeight) minHeight = h;
-    if (h > maxHeight) maxHeight = h;
+// Converts one terrain height into its elevation color -- a FIXED mapping
+// (always against the engine's own absolute WATER_TOPO_MIN_HEIGHT/
+// MAX_HEIGHT ceiling, engine.js) rather than this map's own current
+// min/max, and CONTINUOUS (a unique shade per exact height, not bucketed
+// into a small band count) -- see drawWaterTopology's own comment for why.
+function waterTopoColorForHeight(height) {
+  if (height < 0) {
+    const t = Math.max(0, Math.min(1, (height - WATER_TOPO_MIN_HEIGHT) / -WATER_TOPO_MIN_HEIGHT));
+    return lerpColor(WATER_TOPO_SEABED_DEEP_COLOR, WATER_TOPO_SEABED_SHALLOW_COLOR, t);
   }
-  const landSpan = Math.max(1, maxHeight); // 0 (sea level) .. maxHeight
-  const seabedSpan = Math.max(1, -minHeight); // minHeight .. 0 (sea level)
+  const t = Math.max(0, Math.min(1, height / WATER_TOPO_MAX_HEIGHT));
+  return lerpColor(WATER_TOPO_LAND_LOW_COLOR, WATER_TOPO_LAND_HIGH_COLOR, t);
+}
 
-  // Seabed bands occupy [0, WATER_BAND_COUNT), land bands occupy
-  // [WATER_BAND_COUNT, 2 * WATER_BAND_COUNT) in this one shared array, so
-  // both palettes can still be batched/filled with the same loop shape.
-  const bandPaths = new Array(WATER_BAND_COUNT * 2);
+// Topo terrain pass: direct report (with a screenshot of a sculpted pit
+// showing visible concentric rings): "I don't think we want a dynamic
+// gradient. I think we want a fixed gradient with smooth transitions."
+// Two changes from the previous version here: (1) FIXED -- each side's
+// ramp is now always scaled against the engine's own absolute height
+// ceiling (WATER_TOPO_MIN_HEIGHT/MAX_HEIGHT), not re-normalized to
+// whatever min/max the CURRENTLY loaded map happens to reach, so the same
+// world height always reads as the same color on every map instead of
+// shifting depending on what else is sculpted; (2) SMOOTH -- color is a
+// continuous per-cell lerp now (written straight into an ImageData
+// buffer, one unique shade per actual height value), not bucketed into a
+// small band count -- the previous banding was invisible on jagged,
+// already-noisy terrain, but a smooth, continuous height falloff (a
+// sculpted radial pit/pile, same shape the Pile/Shovel brush always
+// makes) turned that same bucketing into obvious concentric rings, since
+// a true gradient only had ~16 colors in it at a time. No contour lines
+// at all -- see this file's own WATER_TOPO_LAND_LOW_COLOR/etc. comment
+// for why color alone now carries the whole "how high/deep is this"
+// signal.
+function drawWaterTopology(ctx, sim) {
+  const width = sim.cols * sim.cellSize;
+  const height = sim.rows * sim.cellSize;
+  const imageData = ctx.createImageData(width, height);
+  const { data } = imageData;
 
   for (let row = 0; row < sim.rows; row += 1) {
     for (let col = 0; col < sim.cols; col += 1) {
-      const idx = row * sim.cols + col;
-      const height = sim.terrain[idx];
-      let band;
-      if (height < 0) {
-        const t = Math.max(0, Math.min(1, (height - minHeight) / seabedSpan)); // 0 deepest, 1 just below sea level
-        band = Math.min(WATER_BAND_COUNT - 1, Math.floor(t * WATER_BAND_COUNT));
-      } else {
-        const t = Math.max(0, Math.min(1, height / landSpan)); // 0 at sea level, 1 at the highest peak
-        band = WATER_BAND_COUNT + Math.min(WATER_BAND_COUNT - 1, Math.floor(t * WATER_BAND_COUNT));
+      const [r, g, b] = waterTopoColorForHeight(sim.terrain[row * sim.cols + col]);
+      const x0 = col * sim.cellSize;
+      const y0 = row * sim.cellSize;
+      for (let dy = 0; dy < sim.cellSize; dy += 1) {
+        let p = ((y0 + dy) * width + x0) * 4;
+        for (let dx = 0; dx < sim.cellSize; dx += 1) {
+          data[p] = r;
+          data[p + 1] = g;
+          data[p + 2] = b;
+          data[p + 3] = 255;
+          p += 4;
+        }
       }
-      if (!bandPaths[band]) bandPaths[band] = new Path2D();
-      bandPaths[band].rect(col * sim.cellSize, row * sim.cellSize, sim.cellSize, sim.cellSize);
     }
   }
 
-  for (let band = 0; band < WATER_BAND_COUNT; band += 1) {
-    if (!bandPaths[band]) continue;
-    const t = (band + 0.5) / WATER_BAND_COUNT;
-    const [r, g, b] = lerpColor(WATER_TOPO_SEABED_DEEP_COLOR, WATER_TOPO_SEABED_SHALLOW_COLOR, t);
-    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-    ctx.fill(bandPaths[band]);
-  }
-  for (let band = 0; band < WATER_BAND_COUNT; band += 1) {
-    const path = bandPaths[WATER_BAND_COUNT + band];
-    if (!path) continue;
-    const t = (band + 0.5) / WATER_BAND_COUNT;
-    const [r, g, b] = lerpColor(WATER_TOPO_LAND_LOW_COLOR, WATER_TOPO_LAND_HIGH_COLOR, t);
-    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-    ctx.fill(path);
-  }
+  ctx.putImageData(imageData, 0, 0);
 }
 
 // Direct report: "the checkerboard area in the middle is flickering like
