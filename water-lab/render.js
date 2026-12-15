@@ -20,7 +20,6 @@ const WATER_TOPO_SEABED_DEEP_COLOR = [55, 58, 62];        // deepest seafloor --
 
 const WATER_SHALLOW_COLOR = [137, 207, 230]; // light blue -- direct request's "shallow water is lighter blue"
 const WATER_DEEP_COLOR = [8, 34, 74];        // dark navy -- "deep water is dark blue"
-const WATER_BAND_COUNT = 16; // depth buckets for the single-path-per-band fill below
 
 function lerpColor(colorA, colorB, t) {
   return [
@@ -90,86 +89,85 @@ function drawWaterTopology(ctx, sim) {
   ctx.putImageData(imageData, 0, 0);
 }
 
-// Direct report: "the checkerboard area in the middle is flickering like
-// crazy." Traced to a thin, nearly-flat seep fringe where cells' own
-// steady-state depths (confirmed directly) ride right around
-// WATER_MIN_DEPTH, oscillating by only ~0.001-0.002 tick to tick -- a
-// tiny, bounded wobble physically, but drawWaterDepth's old
-// `depth <= WATER_MIN_DEPTH` cutoff drew/skipped the whole cell as a
-// single on/off switch, so that tiny wobble was popping cells fully in
-// and out of view every few frames: a checkerboard flicker, not a
-// physics instability. Fixing the physics (damping outflow near the
-// threshold) didn't move the equilibrium point away from the threshold,
-// so it still happened. A first attempt bucketed the fade into a
-// handful of discrete sub-bands (reusing the main bands' own
-// one-Path2D-per-band batching technique) -- that just relocated the
-// same problem to each bucket's own edge: with a whole fringe's worth of
-// cells spread across a range of near-threshold depths, some of them
-// always ride one of THOSE edges instead (confirmed: 147 cells still
-// flickering, just at different depths than before). Any finite number
-// of discrete buckets has this problem. The actual fix is to not bucket
-// this zone at all: alpha is a continuous function of depth with no
-// edge anywhere to oscillate across, drawn per-cell (individually, not
-// batched) only for the narrow band of cells it applies to -- the
-// fringe is a small fraction of the grid, so the per-cell fillRect cost
-// here is negligible; the bulk of the water below still goes through
-// the batched Path2D bands further down, untouched.
-const WATER_FADE_ZONE_DEPTH = WATER_MIN_DEPTH * 2.5; // fully faded in by here -- comfortably past the observed ~0.0092-0.0104 wobble
-const WATER_FADE_MAX_ALPHA = 0.5; // matches the main bands' own alpha at t=0 (see lerp(0.5, 0.97, t) below)
+// Direct reports, across two rounds of the same underlying problem: (1)
+// "the water is filling in a square pattern" -- fixed previously by
+// painting each wet CELL as an overlapping circle instead of a rect; (2)
+// on a test pool poured onto flat ground, which is genuinely a circle
+// (confirmed by direct radius measurement in 8 directions): "why is the
+// water round?? ... the water being circular looks horrible" -- circles
+// fixed the square edges but traded them for a visible bullseye of
+// concentric rings, because WATER_BAND_COUNT-style bucketing on a
+// perfectly radially-symmetric depth field reads as even more
+// artificial/geometric than the square version did. Bucketing by CELL
+// with a fixed circle radius can't do better than that either way: two
+// adjacent cells' circles only ever fully union or don't, there's no way
+// to taper continuously between a wet cell and a dry neighbor without
+// either banding (many buckets) or a hard edge (one).
+//
+// Rewritten to not work cell-by-cell at all: depth is a continuous
+// scalar field, bilinearly interpolated at every output PIXEL (not just
+// each cell's own center) from its four surrounding cell depths. That
+// gets, in one pass, with no circle math, band-batching, or separate
+// checkerboard-flicker fade zone needed at all: a continuous (unbanded)
+// color gradient, since no two pixels share a bucket; and a naturally
+// organic, tapered edge, since interpolating toward a dry (depth 0)
+// neighbor fades smoothly across the cell instead of stopping dead at
+// the cell boundary -- the final shape follows the sim's own actual
+// depth field, not an idealized circle drawn on top of it.
+const WATER_EDGE_FADE_DEPTH = WATER_MIN_DEPTH * 2.5; // alpha ramps 0..1 below this -- same anti-flicker margin as before
 
-// Direct report: "the water is filling in a square pattern." Root cause:
-// each wet cell was painted as a plain axis-aligned rect, so a pool's own
-// outer edge was always a staircase of grid-aligned corners -- correct
-// per-cell, but reads as blocky/artificial rather than a natural pond.
-// Fixed the same way js/flood.js's own renderFlood already solved this
-// exact problem for the real game: paint each cell as a CIRCLE sized to
-// overlap its orthogonal neighbors (radius > half the cell size) instead
-// of a rect, still accumulated into one Path2D per band and filled once
-// (so adjacent circles' overlap reads as one smooth union under the
-// nonzero winding rule, not a stack of separately-composited layers) --
-// a contiguous body of water now has a rounded, organic silhouette
-// instead of a staircase of square corners.
-const WATER_DEPTH_CELL_RADIUS_FACTOR = 0.8;
+function waterDepthColor(depth, maxDisplayDepth) {
+  const t = Math.max(0, Math.min(1, depth / maxDisplayDepth));
+  const [r, g, b] = lerpColor(WATER_SHALLOW_COLOR, WATER_DEEP_COLOR, t);
+  const edgeRamp = Math.min(1, depth / WATER_EDGE_FADE_DEPTH); // 0 at the dry edge, 1 a little past it
+  const alpha = edgeRamp * lerp(0.5, 0.97, t);
+  return [r, g, b, alpha];
+}
 
-// Water pass: same single-path-per-band technique, this time bucketed by
-// depth/maxDisplayDepth instead of elevation. `maxDisplayDepth` is a pure
-// display calibration (how deep counts as "fully dark" on screen), not a
-// simulation limit -- the engine itself never caps depth.
+function sampleDepth(sim, col, row) {
+  if (col < 0 || col >= sim.cols || row < 0 || row >= sim.rows) return 0; // off the grid reads as dry, same as a shore
+  return sim.depth[row * sim.cols + col];
+}
+
+// `maxDisplayDepth` is a pure display calibration (how deep counts as
+// "fully dark" on screen), not a simulation limit -- the engine itself
+// never caps depth.
 function drawWaterDepth(ctx, sim, maxDisplayDepth) {
-  const bandPaths = new Array(WATER_BAND_COUNT);
-  const radius = sim.cellSize * WATER_DEPTH_CELL_RADIUS_FACTOR;
-  ctx.fillStyle = `rgb(${WATER_SHALLOW_COLOR.join(', ')})`;
-  for (let row = 0; row < sim.rows; row += 1) {
-    for (let col = 0; col < sim.cols; col += 1) {
-      const idx = row * sim.cols + col;
-      const depth = sim.depth[idx];
-      if (depth <= 0) continue;
-      const x = col * sim.cellSize + sim.cellSize / 2;
-      const y = row * sim.cellSize + sim.cellSize / 2;
-      if (depth < WATER_FADE_ZONE_DEPTH) {
-        const alpha = Math.min(1, depth / WATER_FADE_ZONE_DEPTH) * WATER_FADE_MAX_ALPHA;
-        ctx.globalAlpha = alpha;
-        ctx.beginPath();
-        ctx.arc(x, y, radius, 0, Math.PI * 2);
-        ctx.fill();
-        continue;
-      }
-      const t = Math.max(0, Math.min(1, depth / maxDisplayDepth));
-      const band = Math.min(WATER_BAND_COUNT - 1, Math.floor(t * WATER_BAND_COUNT));
-      if (!bandPaths[band]) bandPaths[band] = new Path2D();
-      bandPaths[band].moveTo(x + radius, y);
-      bandPaths[band].arc(x, y, radius, 0, Math.PI * 2);
+  const width = sim.cols * sim.cellSize;
+  const height = sim.rows * sim.cellSize;
+  const imageData = ctx.getImageData(0, 0, width, height); // terrain already drawn beneath this
+  const { data } = imageData;
+
+  for (let py = 0; py < height; py += 1) {
+    const fRow = py / sim.cellSize - 0.5; // pixel center in cell-space, offset so cell centers land on integers
+    const row0 = Math.floor(fRow);
+    const rowT = fRow - row0;
+    for (let px = 0; px < width; px += 1) {
+      const fCol = px / sim.cellSize - 0.5;
+      const col0 = Math.floor(fCol);
+      const colT = fCol - col0;
+
+      const d00 = sampleDepth(sim, col0, row0);
+      const d10 = sampleDepth(sim, col0 + 1, row0);
+      const d01 = sampleDepth(sim, col0, row0 + 1);
+      const d11 = sampleDepth(sim, col0 + 1, row0 + 1);
+      // All 4 corners already below the dry threshold -- any point interpolated
+      // between them must be too, so skip the lerp math entirely. Cheap and
+      // exact (not an approximation): this is almost always true across a
+      // typically-mostly-dry grid, which is where the real cost would be.
+      if (d00 <= 0.0005 && d10 <= 0.0005 && d01 <= 0.0005 && d11 <= 0.0005) continue;
+      const depth = lerp(lerp(d00, d10, colT), lerp(d01, d11, colT), rowT);
+      if (depth <= 0.0005) continue; // fully dry here -- leave the terrain pixel untouched
+
+      const [r, g, b, alpha] = waterDepthColor(depth, maxDisplayDepth);
+      const idx = (py * width + px) * 4;
+      data[idx] = Math.round(lerp(data[idx], r, alpha));
+      data[idx + 1] = Math.round(lerp(data[idx + 1], g, alpha));
+      data[idx + 2] = Math.round(lerp(data[idx + 2], b, alpha));
     }
   }
-  ctx.globalAlpha = 1;
-  for (let band = 0; band < WATER_BAND_COUNT; band += 1) {
-    if (!bandPaths[band]) continue;
-    const t = (band + 0.5) / WATER_BAND_COUNT;
-    const [r, g, b] = lerpColor(WATER_SHALLOW_COLOR, WATER_DEEP_COLOR, t);
-    const alpha = lerp(0.5, 0.97, t);
-    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
-    ctx.fill(bandPaths[band]);
-  }
+
+  ctx.putImageData(imageData, 0, 0);
 }
 
 function drawWaterScene(ctx, sim, maxDisplayDepth) {
