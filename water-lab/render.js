@@ -363,30 +363,14 @@ const WATER_END_DANGER_VISUAL_SCALE = 5;
 const WATER_PIPE_SPRITE = new Image();
 WATER_PIPE_SPRITE.src = '../sprites/terrain/pipe.png'; // water-lab/*.html live one level below the repo-root sprites/ folder
 
-// Direct report: "fade the top of the pipe into the background." The
-// sprite's own top edge (the flange/cap) was a hard, flat silhouette
-// against whatever's behind it -- reads as a capped-off, complete
-// object sitting ON the ground rather than a longer pipe just
-// EMERGING from it. Pre-rendered once (on load, not every frame) into
-// an offscreen canvas with a top-to-bottom alpha gradient punched
-// through it via destination-in, so the top couple rows fade toward
-// transparent and the rest of the sprite is untouched.
-let waterPipeSpriteFaded = null;
-WATER_PIPE_SPRITE.addEventListener('load', () => {
-  const { naturalWidth: w, naturalHeight: h } = WATER_PIPE_SPRITE;
-  const faded = document.createElement('canvas');
-  faded.width = w;
-  faded.height = h;
-  const fctx = faded.getContext('2d');
-  fctx.drawImage(WATER_PIPE_SPRITE, 0, 0);
-  fctx.globalCompositeOperation = 'destination-in';
-  const gradient = fctx.createLinearGradient(0, 0, 0, h);
-  gradient.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  gradient.addColorStop(0.55, 'rgba(0, 0, 0, 1)');
-  fctx.fillStyle = gradient;
-  fctx.fillRect(0, 0, w, h);
-  waterPipeSpriteFaded = faded;
-});
+// Direct report (repeated, across the old "post" sprite AND this one):
+// "the water isn't coming out of the end of the pipe." Root cause this
+// time: an earlier fade effect ("fade the top of the pipe into the
+// background", for the OLD sprite -- see git history) faded exactly the
+// pipe's own open/torn end, since that's the sprite's TOP by this file's
+// own "straight up from the base" convention -- the one feature that
+// most needs to stay crisp so the outlet actually reads as a pipe
+// opening, not a smudge. Drawn at full opacity now, no fade.
 
 // Start marker: just the pipe sprite, anchored by its own bottom-center
 // so it reads as sticking up out of the ground. Direct report (twice
@@ -444,11 +428,11 @@ function drawWaterStart(ctx, sim) {
   const angle = ((sim.start.angle || 0) * Math.PI) / 180;
   const { pipeHeight, pipeWidth, embed } = getWaterPipeGeometry(sim);
   ctx.save();
-  if (waterPipeSpriteFaded) {
+  if (WATER_PIPE_SPRITE.complete && WATER_PIPE_SPRITE.naturalWidth > 0) {
     ctx.translate(x, y);
     ctx.rotate(angle);
     ctx.translate(-x, -y);
-    ctx.drawImage(waterPipeSpriteFaded, x - pipeWidth / 2, y - pipeHeight + embed, pipeWidth, pipeHeight);
+    ctx.drawImage(WATER_PIPE_SPRITE, x - pipeWidth / 2, y - pipeHeight + embed, pipeWidth, pipeHeight);
   }
   ctx.restore();
 }
