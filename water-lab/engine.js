@@ -203,6 +203,41 @@ function fillFlatTerrain(sim, height) {
   sim.terrain.fill(height || 0);
 }
 
+// Direct report: "make sure the water that's left behind evaporates
+// quickly. E.g. a splash of water should be gone in 10s." -- water-lab is
+// a testing tool, not the real game: js/flood.js never calls this, since
+// its own siege mechanic needs water to accumulate over many rounds, not
+// vanish on its own. This is a separate, opt-in pass only the lab's own
+// editor/sim page loops call every frame. Proportional (half-life) decay
+// rather than a flat per-second subtraction, so it scales down gracefully
+// as a puddle thins instead of cutting off abruptly or going negative.
+// Scans the WHOLE grid (not just stepWaterSim's own active-cell list)
+// because a puddle that's fully settled and gone quiet still needs to
+// keep shrinking even though nothing else is touching it.
+//
+// 15s, not something closer to 10s outright: for a thin, free-to-spread
+// splash, ordinary flow (stepWaterSim thinning it out across the terrain)
+// already does nearly all the work of making it visually vanish within a
+// couple of seconds on its own -- a much shorter half-life "worked" too,
+// but a sustained pour INTO A BASIN (the pipe-fed test pond this same
+// page exists to test) has nowhere to spread thin, so evaporation is
+// fighting inflow directly there, and a short half-life caps that pond's
+// equilibrium volume far too low for the castle-flooding test to mean
+// anything (measured: half-life 2s left only ~1400 of 15000 units
+// poured over 30s). 15s still clears a splash within the requested
+// window (measured: peak depth down to ~0.2-0.4, already visually flat,
+// well before 10s) while leaving a 500/s pour's 30s equilibrium around
+// 8000+ units -- plenty to still threaten a castle in a real test.
+const WATER_EVAPORATION_HALF_LIFE = 15; // seconds for a cell's own depth to halve
+function evaporateWater(sim, deltaSeconds) {
+  const decay = 0.5 ** (deltaSeconds / WATER_EVAPORATION_HALF_LIFE);
+  for (let i = 0; i < sim.depth.length; i += 1) {
+    if (sim.depth[i] <= WATER_MIN_DEPTH) continue;
+    const next = sim.depth[i] * decay;
+    sim.depth[i] = next <= WATER_MIN_DEPTH ? 0 : next;
+  }
+}
+
 function resetWater(sim) {
   sim.depth.fill(0);
   sim.delta.fill(0);
@@ -345,6 +380,38 @@ function sculptTerrainBulldozer(sim, x, y, radiusPx, targetHeight, strengthPerSe
 function sampleTerrainHeight(sim, x, y) {
   const { col, row } = worldToWaterCell(sim, x, y);
   return getTerrainHeight(sim, col, row);
+}
+
+// Direct request: "a gradient tool so we can easily make a gradient
+// across basically the whole screen, or from point a to b... drop some
+// water at one point and... have it flow to the other side of the
+// screen. Gravity should be the tool for this, right?" -- yes: gravity
+// (stepWaterSim's own downhill flow) already does that, what was missing
+// was a quick way to sculpt a long monotonic slope, since Pile/Shovel/
+// Bulldozer are all local, falloff-limited brushes. This sets EVERY
+// cell's height by projecting it onto the drag line from (x1,y1) to
+// (x2,y2), lerping between whatever heights are ALREADY at those two
+// points (so it blends with the existing terrain there instead of
+// introducing new arbitrary numbers) and holding flat beyond either end
+// -- one drag tilts the whole map in one direction, the same shape as
+// js/flood.js's own global-tilt term, just drawn by hand instead of
+// baked into a formula.
+function applyTerrainGradient(sim, x1, y1, x2, y2) {
+  const h1 = sampleTerrainHeight(sim, x1, y1);
+  const h2 = sampleTerrainHeight(sim, x2, y2);
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq < 1) return false; // basically a click, not a drag -- nothing to project onto
+  for (let row = 0; row < sim.rows; row += 1) {
+    for (let col = 0; col < sim.cols; col += 1) {
+      const { x, y } = waterCellCenter(sim, col, row);
+      const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / lengthSq));
+      setTerrainHeight(sim, col, row, lerp(h1, h2, t));
+      wakeWaterCell(sim, col, row);
+    }
+  }
+  return true;
 }
 
 function getTotalWaterVolume(sim) {

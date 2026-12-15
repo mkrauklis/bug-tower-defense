@@ -74,7 +74,7 @@
     <h2>Faucet</h2>
     <div class="lab-row">
       <label for="pour-rate">Pour rate</label>
-      <input type="range" id="pour-rate" min="20" max="600" step="10" value="220" />
+      <input type="range" id="pour-rate" min="20" max="3000" step="20" value="220" />
       <span class="lab-value" id="pour-rate-value">220</span>
     </div>
     <div class="lab-row">
@@ -84,8 +84,8 @@
     </div>
     <div class="lab-row">
       <label for="flow-rate">Flow rate</label>
-      <input type="range" id="flow-rate" min="20" max="400" step="10" value="200" />
-      <span class="lab-value" id="flow-rate-value">200</span>
+      <input type="range" id="flow-rate" min="20" max="400" step="10" value="60" />
+      <span class="lab-value" id="flow-rate-value">60</span>
     </div>
     <div class="lab-row">
       <label for="max-depth">Max display depth</label>
@@ -95,7 +95,7 @@
     <div class="lab-btn-row">
       <button class="lab-btn danger" id="drain-btn">Drain all water</button>
     </div>
-    <p class="lab-hint">Click and hold anywhere on the canvas to pour. A quick click/tap drops a small splash.</p>
+    <p class="lab-hint">Click and hold anywhere on the canvas to pour. A quick click/tap drops a small splash. "Pour rate" only applies when the loaded map has no start pipe -- with one placed, clicking pours at the SAME rate the pipe itself does (tune that in the editor's "Water rate" slider instead). Leftover puddles fade away on their own after a few seconds.</p>
   </div>
 
   <div class="lab-section">

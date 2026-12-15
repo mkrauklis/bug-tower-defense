@@ -41,6 +41,18 @@
   </div>
 
   <div class="lab-section">
+    <h2>Presets</h2>
+    <div class="lab-row">
+      <label for="preset-select">Starting terrain</label>
+      <select id="preset-select"></select>
+    </div>
+    <div class="lab-btn-row">
+      <button class="lab-btn" id="load-preset-btn">Load preset</button>
+    </div>
+    <p class="lab-hint">Loads a ready-made terrain at the size/cell-size set above, so you can start sculpting from something other than flat ground. Clears any existing water first.</p>
+  </div>
+
+  <div class="lab-section">
     <h2>Tools</h2>
     <div class="lab-btn-row">
       <button class="lab-btn active" id="tool-pile-btn">Pile</button>
@@ -49,6 +61,9 @@
     <div class="lab-btn-row" style="margin-top:6px;">
       <button class="lab-btn" id="tool-bulldozer-btn">Bulldozer</button>
       <button class="lab-btn" id="tool-eyedropper-btn">Eyedropper</button>
+    </div>
+    <div class="lab-btn-row" style="margin-top:6px;">
+      <button class="lab-btn" id="tool-gradient-btn">Gradient</button>
     </div>
     <div class="lab-row" style="margin-top:10px;">
       <label for="brush-radius">Brush radius</label>
@@ -65,7 +80,7 @@
       <input type="range" id="target-height" min="-120" max="120" step="1" value="0" />
       <span class="lab-value" id="target-height-value">0</span>
     </div>
-    <p class="lab-hint">Pile/Shovel: click and hold to sculpt -- longer holds pile higher / dig deeper, same as the faucet on the sim page. Bulldozer: click and hold to flatten toward "Bulldozer height" instead of adding/removing -- good for a channel floor that needs one consistent grade. Eyedropper: click anywhere to copy that point's own height into "Bulldozer height" and switch to the Bulldozer tool.</p>
+    <p class="lab-hint">Pile/Shovel: click and hold to sculpt -- longer holds pile higher / dig deeper, same as the faucet on the sim page. Bulldozer: click and hold to flatten toward "Bulldozer height" instead of adding/removing -- good for a channel floor that needs one consistent grade. Eyedropper: click anywhere to copy that point's own height into "Bulldozer height" and switch to the Bulldozer tool. Gradient: drag from a high point to a low one (or just corner to corner) to tilt the WHOLE map between those two points' own heights -- drop water anywhere on the resulting slope and gravity alone carries it all the way across, no faucet needed.</p>
   </div>
 
   <div class="lab-section">
@@ -81,7 +96,7 @@
     </div>
     <div class="lab-row">
       <label for="start-rate">Water rate</label>
-      <input type="range" id="start-rate" min="20" max="600" step="10" value="220" />
+      <input type="range" id="start-rate" min="20" max="3000" step="20" value="220" />
       <span class="lab-value" id="start-rate-value">220</span>
     </div>
     <div class="lab-row">
@@ -89,7 +104,7 @@
       <input type="range" id="end-radius" min="15" max="200" step="1" value="70" />
       <span class="lab-value" id="end-radius-value">70</span>
     </div>
-    <p class="lab-hint">Start: click to place the water source -- it pipes in from whichever map edge is closest. "Pipe angle" turns the pipe in place, "Water rate" sets how fast it pours (both adjustable after placing it too). End: click to place the sand castle; water pooling within "Castle radius" of it drains its health (see Test water below).</p>
+    <p class="lab-hint">Start: click to place the water source -- it pipes in from whichever map edge is closest. "Pipe angle" turns the pipe in place, "Water rate" sets how fast it pours AND how fast manually clicking/holding pours while testing (the two are tied together, both adjustable after placing it too). End: click to place the sand castle; water pooling within "Castle radius" of it drains its health (see Test water below).</p>
   </div>
 
   <div class="lab-section">
@@ -123,7 +138,12 @@
       <button class="lab-btn" id="test-water-btn">Enable test water</button>
       <button class="lab-btn danger" id="clear-water-btn">Clear water</button>
     </div>
-    <p class="lab-hint">While enabled, the brush pours water instead of sculpting, so you can see how your terrain actually floods before saving it. If a start marker is placed, its pipe also pours on its own, continuously, the whole time test water is on.</p>
+    <div class="lab-row" style="margin-top:10px;">
+      <label for="flow-rate">Flow rate</label>
+      <input type="range" id="flow-rate" min="20" max="400" step="10" value="60" />
+      <span class="lab-value" id="flow-rate-value">60</span>
+    </div>
+    <p class="lab-hint">While enabled, the brush pours water instead of sculpting, so you can see how your terrain actually floods before saving it. If a start marker is placed, its pipe also pours on its own, continuously, the whole time test water is on. "Flow rate" is how fast water spreads/levels out once poured (separate from "Water rate", which is how much pours in). Leftover puddles fade away on their own after a few seconds.</p>
     <div class="lab-stats" id="castle-stats" style="margin-top:8px;">
       <div>Castle health: <b id="stat-castle-health">--</b></div>
     </div>
@@ -137,6 +157,7 @@
 <script src="engine.js"></script>
 <script src="render.js"></script>
 <script src="topology.js"></script>
+<script src="editor-presets.js"></script>
 <script src="editor.js"></script>
 </body>
 </html>

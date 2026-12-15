@@ -8,12 +8,16 @@ const ctx = canvas.getContext('2d');
 // Direct request: "scale to fill the screen" -- see editor.js's own copy
 // of this function for why it's sized explicitly in JS (matching
 // canvasPoint()'s getBoundingClientRect() math exactly) instead of via
-// CSS object-fit.
+// CSS object-fit. The imageRendering toggle (direct report: "artifacts
+// that look like kaka", a moire pattern) is also explained there --
+// nearest-neighbor downscaling (lab.css's unconditional pixelated) drops
+// most source pixels per destination pixel instead of averaging them.
 function resizeCanvasToFit() {
   const area = canvas.parentElement;
   const scale = Math.min(area.clientWidth / canvas.width, area.clientHeight / canvas.height);
   canvas.style.width = `${canvas.width * scale}px`;
   canvas.style.height = `${canvas.height * scale}px`;
+  canvas.style.imageRendering = scale < 1 ? 'auto' : 'pixelated';
 }
 window.addEventListener('resize', resizeCanvasToFit);
 
@@ -58,7 +62,10 @@ function resetCastleHealth() {
 // Rate itself is per-map now (sim.start.pourRate, set in the editor's
 // "Water rate" slider) -- only the outlet radius is still a fixed lab
 // constant here.
-const PIPE_OUTLET_RADIUS = 14;
+// Direct report: "the water is still coming out of the middle of the
+// spout" -- at radius 14 (vs the pipe's own ~26px base-to-tip reach) the
+// splash spread back down over half the pipe's visible length.
+const PIPE_OUTLET_RADIUS = 6;
 
 function buildSim(cols, rows, cellSize, preset) {
   sim = createWaterSim(cols, rows, cellSize);
@@ -182,11 +189,20 @@ canvas.addEventListener('mouseleave', () => {
   hasCursor = false;
 });
 
+// Direct report: "we need to be able to pump up the flow rate of the
+// start and the click. Are those two tied together now? If not, they
+// should be." -- a loaded topology's own pipe rate now also governs
+// manual clicks/splashes whenever a start exists, instead of a
+// separate "Flow rate" slider value; that slider still applies on its
+// own when testing a map with no start placed at all.
+function getManualPourRate() {
+  return sim.start ? sim.start.pourRate : Number(el.pourRate.value);
+}
+
 window.addEventListener('mouseup', () => {
   if (isPouring && performance.now() - pourDownAt < POUR_TAP_MS) {
     const radius = Number(el.brushRadius.value);
-    const rate = Number(el.pourRate.value);
-    pourWaterBrush(sim, cursorX, cursorY, radius, rate, 0.25); // one small splash's worth
+    pourWaterBrush(sim, cursorX, cursorY, radius, getManualPourRate(), 0.25); // one small splash's worth
   }
   isPouring = false;
 });
@@ -205,8 +221,7 @@ function frame(now) {
 
   if (isPouring && hasCursor) {
     const radius = Number(el.brushRadius.value);
-    const rate = Number(el.pourRate.value);
-    pourWaterBrush(sim, cursorX, cursorY, radius, rate, dt);
+    pourWaterBrush(sim, cursorX, cursorY, radius, getManualPourRate(), dt);
   }
   // A loaded topology's own pipe pours on its own, same as the editor's
   // test-water mode -- this page has no separate "enabled" toggle, so it
@@ -219,6 +234,11 @@ function frame(now) {
     pourWaterBrush(sim, outlet.x, outlet.y, PIPE_OUTLET_RADIUS, sim.start.pourRate, dt);
   }
   stepWaterSim(sim, dt, Number(el.flowRate.value));
+  // Direct report: "make sure the water that's left behind evaporates
+  // quickly... a splash of water should be gone in 10s" -- a lab-only
+  // pass, never applied to the real game's own flood (see
+  // evaporateWater's own comment, engine.js).
+  evaporateWater(sim, dt);
   const damage = drainWaterEnd(sim, dt);
   castleHealth = Math.max(0, castleHealth - damage);
   lastDamageRate = dt > 0 ? damage / dt : 0;
