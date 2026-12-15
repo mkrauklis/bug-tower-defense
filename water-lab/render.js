@@ -129,24 +129,51 @@ function sampleDepth(sim, col, row) {
   return sim.depth[row * sim.cols + col];
 }
 
-// `maxDisplayDepth` is a pure display calibration (how deep counts as
-// "fully dark" on screen), not a simulation limit -- the engine itself
-// never caps depth.
-function drawWaterDepth(ctx, sim, maxDisplayDepth) {
+// Direct report: "Uncaught SecurityError: Failed to execute
+// 'getImageData' ... The canvas has been tainted by cross-origin data."
+// Root cause: this file's own WATER_PIPE_SPRITE (drawWaterStart, below)
+// is loaded via a plain relative path -- served fine same-origin over
+// the dev server, but opening these pages directly as local files
+// (file://) makes the browser treat that image load as tainting, same as
+// a true cross-origin image would. Once ANY tainting image has EVER been
+// drawn to a canvas, every later getImageData/toDataURL call on that
+// SAME canvas throws, permanently, even on frames that never touch the
+// sprite again -- which is exactly what the earlier version of this
+// function did (reading back whatever drawWaterTopology had just
+// painted, including the pipe drawn in a previous frame). The actual
+// fix is to never read the canvas back at all: recompute the terrain's
+// own color directly from sim.terrain (cellColors below, precomputed
+// once per cell so this doesn't cost anything extra per pixel) instead
+// of looking at what's already on screen, so this whole pass is
+// write-only -- immune to tainting no matter how the page is opened.
+// drawWaterTopology itself was already write-only (createImageData, not
+// getImageData) and untouched by this bug; it stays as the lighter
+// "terrain only, no water" pass for when test water is off.
+function drawWaterScene(ctx, sim, maxDisplayDepth) {
   const width = sim.cols * sim.cellSize;
   const height = sim.rows * sim.cellSize;
-  const imageData = ctx.getImageData(0, 0, width, height); // terrain already drawn beneath this
+
+  const cellColors = new Array(sim.terrain.length);
+  for (let i = 0; i < sim.terrain.length; i += 1) {
+    cellColors[i] = waterTopoColorForHeight(sim.terrain[i]);
+  }
+
+  const imageData = ctx.createImageData(width, height);
   const { data } = imageData;
 
   for (let py = 0; py < height; py += 1) {
+    const cellRow = Math.min(sim.rows - 1, (py / sim.cellSize) | 0);
     const fRow = py / sim.cellSize - 0.5; // pixel center in cell-space, offset so cell centers land on integers
     const row0 = Math.floor(fRow);
     const rowT = fRow - row0;
     for (let px = 0; px < width; px += 1) {
+      const cellCol = Math.min(sim.cols - 1, (px / sim.cellSize) | 0);
+      const idx = (py * width + px) * 4;
+      const [tr, tg, tb] = cellColors[cellRow * sim.cols + cellCol];
+
       const fCol = px / sim.cellSize - 0.5;
       const col0 = Math.floor(fCol);
       const colT = fCol - col0;
-
       const d00 = sampleDepth(sim, col0, row0);
       const d10 = sampleDepth(sim, col0 + 1, row0);
       const d01 = sampleDepth(sim, col0, row0 + 1);
@@ -155,24 +182,25 @@ function drawWaterDepth(ctx, sim, maxDisplayDepth) {
       // between them must be too, so skip the lerp math entirely. Cheap and
       // exact (not an approximation): this is almost always true across a
       // typically-mostly-dry grid, which is where the real cost would be.
-      if (d00 <= 0.0005 && d10 <= 0.0005 && d01 <= 0.0005 && d11 <= 0.0005) continue;
-      const depth = lerp(lerp(d00, d10, colT), lerp(d01, d11, colT), rowT);
-      if (depth <= 0.0005) continue; // fully dry here -- leave the terrain pixel untouched
+      const dry = d00 <= 0.0005 && d10 <= 0.0005 && d01 <= 0.0005 && d11 <= 0.0005;
+      const depth = dry ? 0 : lerp(lerp(d00, d10, colT), lerp(d01, d11, colT), rowT);
 
-      const [r, g, b, alpha] = waterDepthColor(depth, maxDisplayDepth);
-      const idx = (py * width + px) * 4;
-      data[idx] = Math.round(lerp(data[idx], r, alpha));
-      data[idx + 1] = Math.round(lerp(data[idx + 1], g, alpha));
-      data[idx + 2] = Math.round(lerp(data[idx + 2], b, alpha));
+      if (depth <= 0.0005) {
+        data[idx] = tr;
+        data[idx + 1] = tg;
+        data[idx + 2] = tb;
+        data[idx + 3] = 255;
+        continue;
+      }
+      const [wr, wg, wb, alpha] = waterDepthColor(depth, maxDisplayDepth);
+      data[idx] = Math.round(lerp(tr, wr, alpha));
+      data[idx + 1] = Math.round(lerp(tg, wg, alpha));
+      data[idx + 2] = Math.round(lerp(tb, wb, alpha));
+      data[idx + 3] = 255;
     }
   }
 
   ctx.putImageData(imageData, 0, 0);
-}
-
-function drawWaterScene(ctx, sim, maxDisplayDepth) {
-  drawWaterTopology(ctx, sim);
-  drawWaterDepth(ctx, sim, maxDisplayDepth);
 }
 
 // Ported from the real game (direct request: "the end will be a sand
@@ -339,6 +367,33 @@ WATER_PIPE_SPRITE.addEventListener('load', () => {
 // few pixels drawn slightly INSIDE that shadow rather than sitting flush
 // on top of it, is what actually sells "emerging from a hole in the
 // ground" instead of "a sticker pasted onto the terrain".
+// Shared geometry between drawWaterStart and getWaterStartOutlet below --
+// kept in one place so the two can never drift apart.
+function getWaterPipeGeometry(sim) {
+  const pipeHeight = Math.max(18, sim.cellSize * 5);
+  const pipeWidth = pipeHeight * (WATER_PIPE_SPRITE.naturalWidth / WATER_PIPE_SPRITE.naturalHeight || 0.75);
+  const embed = pipeHeight * 0.12;
+  return { pipeHeight, pipeWidth, embed };
+}
+
+// Direct report: "the water needs to come out of the end of the pipe."
+// Before the pipe could be rotated, pouring from its base (sim.start.x/y)
+// was close enough to "out of the pipe" to not matter; now that angle can
+// point it sideways, the base and the actual sprite opening can be most
+// of the pipe's own length apart. Rotates the same local "straight up
+// from the base, pipeHeight - embed tall" vector drawWaterStart itself
+// draws the sprite at, by the same angle, around the same base point --
+// so this always matches wherever the sprite is actually drawn, whatever
+// angle it's at.
+function getWaterStartOutlet(sim) {
+  if (!sim.start) return null;
+  const { x, y, angle } = sim.start;
+  const { pipeHeight, embed } = getWaterPipeGeometry(sim);
+  const reach = pipeHeight - embed;
+  const rad = ((angle || 0) * Math.PI) / 180;
+  return { x: x + reach * Math.sin(rad), y: y - reach * Math.cos(rad) };
+}
+
 // Direct request: "can we turn the start pipe? Have the ability to
 // rotate it so it can be oriented in a direction?" -- sim.start.angle
 // (degrees, 0 = straight up, see engine.js's setWaterSimStart) is applied
@@ -349,9 +404,7 @@ function drawWaterStart(ctx, sim) {
   if (!sim.start) return;
   const { x, y } = sim.start;
   const angle = ((sim.start.angle || 0) * Math.PI) / 180;
-  const pipeHeight = Math.max(18, sim.cellSize * 5);
-  const pipeWidth = pipeHeight * (WATER_PIPE_SPRITE.naturalWidth / WATER_PIPE_SPRITE.naturalHeight || 0.75);
-  const embed = pipeHeight * 0.12;
+  const { pipeHeight, pipeWidth, embed } = getWaterPipeGeometry(sim);
   ctx.save();
   ctx.fillStyle = 'rgba(40, 30, 20, 0.45)';
   ctx.beginPath();

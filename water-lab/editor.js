@@ -309,7 +309,13 @@ function frame(now) {
     // The pipe pours on its own the whole time test water is running --
     // direct request's whole point of a "start" marker is a water source
     // you place once, not one you have to keep clicking.
-    if (sim.start) pourWaterBrush(sim, sim.start.x, sim.start.y, PIPE_OUTLET_RADIUS, sim.start.pourRate, dt);
+    if (sim.start) {
+      // Direct report: "the water needs to come out of the end of the
+      // pipe" -- pour from the sprite's own (possibly rotated) opening,
+      // not the base, now that angle can point it away from straight up.
+      const outlet = getWaterStartOutlet(sim);
+      pourWaterBrush(sim, outlet.x, outlet.y, PIPE_OUTLET_RADIUS, sim.start.pourRate, dt);
+    }
     stepWaterSim(sim, dt, WATER_FLOW_RATE_DEFAULT);
     const damage = drainWaterEnd(sim, dt);
     castleHealth = Math.max(0, castleHealth - damage);
