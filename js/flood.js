@@ -73,6 +73,21 @@ const FLOOD_CHANNEL_DEPTH = 60;
 const FLOOD_CHANNEL_WIDTH = 50;
 const FLOOD_GLOBAL_TILT = 30;
 
+// Direct report: "it's still using the old engine... update this to use
+// the new water physics engine" -- stepWaterSim itself has been the
+// water-lab engine since the Sand Castle rework (see this file's own
+// header), but buildFloodTerrain's channel was a perfectly smooth
+// analytic bowl (same parabolic cross-section at every point along the
+// stream, levelling into a flat tilted shore) -- there's no unevenness
+// for real flow physics to actually act on, so it fills as one uniform
+// flat band no matter how good the underlying sim is. This is what water-
+// lab's own sculpted maps have that this formula-built one didn't: gentle
+// natural bumps and dips, so the channel floor has its own shallow/deep
+// spots and the banks aren't flat sand, and water pools unevenly and
+// finds its own level like it does on a hand-sculpted water-lab terrain.
+const FLOOD_CHANNEL_NOISE_STRENGTH = 0.4; // channel floor depth varies +-40% of its formula value
+const FLOOD_BANK_NOISE_AMPLITUDE = 10; // small hills/dips on the banks and shore, independent of the channel
+
 const FLOOD_GOAL_DAMAGE_THRESHOLD = 25; // per-cell level before the castle starts actually taking damage
 const FLOOD_GOAL_DAMAGE_RATE = 0.09; // health lost per second, per unit of excess level, summed across the castle's footprint
 
@@ -178,6 +193,20 @@ function distanceToPolyline(px, py, points) {
 // `stream` of its own (only Archery Range right now, which never runs the
 // flood at all) gets flat terrain -- every height stays 0, same as before
 // this heightmap existed.
+// Deterministic "fake Perlin" value, 3 octaves of sine at offset phases/
+// frequencies -- cheap, seamless, and (unlike a hash-grid noise) needs no
+// lookup table, which matters here since it runs once per cell on every
+// resetFlood(). Not meant to look like any particular real noise function,
+// just smoothly varying and uncorrelated enough between the 3 terms that
+// its peaks and valleys don't line up into a visible repeating grid.
+function floodTerrainNoise(x, y) {
+  return (
+    Math.sin(x * 0.015 + y * 0.011) * 0.5 +
+    Math.sin(x * 0.037 - y * 0.029 + 1.7) * 0.3 +
+    Math.sin(x * 0.071 + y * 0.064 + 4.1) * 0.2
+  );
+}
+
 function buildFloodTerrain() {
   const stream = getActiveMap().stream;
   const hasStream = Boolean(stream && stream.length > 1);
@@ -187,15 +216,16 @@ function buildFloodTerrain() {
     for (let col = 0; col < FLOOD_COLS; col += 1) {
       const { x, y } = floodCellCenter(col, row);
       const idx = floodIndex(col, row);
+      const noise = floodTerrainNoise(x, y);
       let channelDepth = 0;
       if (hasStream) {
         const dist = distanceToPolyline(x, y, stream);
         const falloff = Math.max(0, 1 - dist / FLOOD_CHANNEL_WIDTH);
-        channelDepth = FLOOD_CHANNEL_DEPTH * falloff * falloff;
+        channelDepth = Math.max(0, FLOOD_CHANNEL_DEPTH * falloff * falloff * (1 + noise * FLOOD_CHANNEL_NOISE_STRENGTH));
       }
       const tilt = hasStream ? FLOOD_GLOBAL_TILT * Math.min(1, x / tiltSpan) : 0;
       floodChannelDepth[idx] = channelDepth;
-      floodSim.terrain[idx] = -tilt - channelDepth;
+      floodSim.terrain[idx] = -tilt - channelDepth + noise * FLOOD_BANK_NOISE_AMPLITUDE;
       floodSim.blocked[idx] = isPointInObstacle(x, y) ? 1 : 0;
     }
   }
