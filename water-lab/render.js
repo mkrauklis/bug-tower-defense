@@ -3,10 +3,20 @@
 // dependency at all (so it can be dropped into the real game later),
 // this file is purely "how do we look at one" for the two lab pages.
 
-const WATER_TOPO_CONTOUR_INTERVAL = 12; // height units between topo-map contour lines
-const WATER_TOPO_LOW_COLOR = [58, 82, 50];     // low ground -- muted marsh green
-const WATER_TOPO_MID_COLOR = [172, 146, 98];   // midland -- sandy brown
-const WATER_TOPO_HIGH_COLOR = [232, 221, 190]; // high ground -- pale sandy highland
+// Two separate palettes split cleanly AT sea level (height 0) -- not one
+// ramp blended across zero -- direct reports: "I still can't really tell
+// what elevation things are" + "get rid of the contour lines entirely...
+// use two separate color palettes split at sea level, a brown palette for
+// everything above elevation 0 and a grey palette for everything below."
+// Brown reads as dry land (darker near the waterline, paler sandy tan at
+// higher peaks); grey reads as seafloor (lighter just below sea level,
+// darker in deeper water) -- so which side of zero a cell is on, and
+// roughly how far from it, are both readable from color alone, no lines
+// needed.
+const WATER_TOPO_LAND_LOW_COLOR = [107, 84, 48];       // right at sea level -- darker brown
+const WATER_TOPO_LAND_HIGH_COLOR = [230, 213, 171];    // highest peaks -- pale sandy tan
+const WATER_TOPO_SEABED_SHALLOW_COLOR = [150, 150, 150]; // just below sea level -- lighter grey
+const WATER_TOPO_SEABED_DEEP_COLOR = [55, 58, 62];        // deepest seafloor -- darker grey
 
 const WATER_SHALLOW_COLOR = [137, 207, 230]; // light blue -- direct request's "shallow water is lighter blue"
 const WATER_DEEP_COLOR = [8, 34, 74];        // dark navy -- "deep water is dark blue"
@@ -20,31 +30,20 @@ function lerpColor(colorA, colorB, t) {
   ];
 }
 
-// Topo-map terrain pass: buckets every cell into one of WATER_BAND_COUNT
-// elevation bands (one fill() per band, same "accumulate a whole layer
-// into a single path" trick flood.js's own render settled on -- painting
-// cell-by-cell would either be slow at this resolution or, if alpha were
-// involved, reintroduce the exact "string of beads" compositing bug that
-// fix was about), then strokes a contour line wherever two adjacent
-// cells fall into different WATER_TOPO_CONTOUR_INTERVAL bands -- the
-// actual "looks like a topo map" part.
-//
-// Direct report: "it's still really hard to tell the topography beyond
-// the topographical lines. I think there's a wide variety of elevation
-// that can be all the same color with no topo lines." Root cause: the
-// color ramp used to normalize against the engine's fixed, theoretical
-// WATER_TOPO_MIN_HEIGHT/MAX_HEIGHT (-120..120, a 240 span) regardless of
-// what the loaded map actually spans -- every preset here (basin,
-// channel, hills, a hand-sculpted map) only ever uses a fraction of
-// that (confirmed: basin is ~100 units top to bottom, channel ~135),
-// so most of a typical map's terrain compressed into the narrow middle
-// slice of the color ramp, miles from either true end -- subtle color
-// differences doing most of the work, with the contour lines (12 units
-// apart -- coarser than a lot of real variation) as the only other cue.
-// Scanning the actual min/max present THIS terrain and stretching the
-// full low/mid/high ramp across exactly that range instead means every
-// loaded map uses the whole color gradient, whatever its real elevation
-// span happens to be.
+// Topo terrain pass: buckets every cell into one of WATER_BAND_COUNT
+// elevation bands PER SIDE of sea level (one fill() per band, same
+// "accumulate a whole layer into a single path" trick flood.js's own
+// render settled on -- painting cell-by-cell would either be slow at this
+// resolution or, if alpha were involved, reintroduce the exact "string of
+// beads" compositing bug that fix was about). No contour lines at all --
+// see this file's own WATER_TOPO_LAND_LOW_COLOR/etc. comment for why
+// (color alone now carries the whole "how high/deep is this" signal).
+// Each side's own ramp is stretched across the ACTUAL min/max THIS
+// terrain reaches on that side of zero (same "use the real span, not a
+// fixed theoretical range" principle the previous single-ramp version
+// already established) -- a map that barely dips below sea level still
+// shows its shallow seafloor as clearly lighter-grey than its deepest
+// point, instead of both compressing into one fixed range's narrow slice.
 function drawWaterTopology(ctx, sim) {
   let minHeight = Infinity;
   let maxHeight = -Infinity;
@@ -53,59 +52,46 @@ function drawWaterTopology(ctx, sim) {
     if (h < minHeight) minHeight = h;
     if (h > maxHeight) maxHeight = h;
   }
-  // Centered on the terrain's own midpoint (not anchored at minHeight)
-  // so a perfectly flat map -- or one that happens to sit entirely
-  // above or below true sea level -- still lands on the MID color
-  // instead of being read as "the lowest ground on the map" just for
-  // being the only elevation present.
-  const midHeight = (minHeight + maxHeight) / 2;
-  const heightSpan = Math.max(1, maxHeight - minHeight); // avoid /0 on a perfectly flat map
+  const landSpan = Math.max(1, maxHeight); // 0 (sea level) .. maxHeight
+  const seabedSpan = Math.max(1, -minHeight); // minHeight .. 0 (sea level)
 
-  const bandPaths = new Array(WATER_BAND_COUNT);
-  const contours = new Path2D();
+  // Seabed bands occupy [0, WATER_BAND_COUNT), land bands occupy
+  // [WATER_BAND_COUNT, 2 * WATER_BAND_COUNT) in this one shared array, so
+  // both palettes can still be batched/filled with the same loop shape.
+  const bandPaths = new Array(WATER_BAND_COUNT * 2);
 
   for (let row = 0; row < sim.rows; row += 1) {
     for (let col = 0; col < sim.cols; col += 1) {
       const idx = row * sim.cols + col;
       const height = sim.terrain[idx];
-      const t = Math.max(0, Math.min(1, 0.5 + (height - midHeight) / heightSpan));
-      const band = Math.min(WATER_BAND_COUNT - 1, Math.floor(t * WATER_BAND_COUNT));
+      let band;
+      if (height < 0) {
+        const t = Math.max(0, Math.min(1, (height - minHeight) / seabedSpan)); // 0 deepest, 1 just below sea level
+        band = Math.min(WATER_BAND_COUNT - 1, Math.floor(t * WATER_BAND_COUNT));
+      } else {
+        const t = Math.max(0, Math.min(1, height / landSpan)); // 0 at sea level, 1 at the highest peak
+        band = WATER_BAND_COUNT + Math.min(WATER_BAND_COUNT - 1, Math.floor(t * WATER_BAND_COUNT));
+      }
       if (!bandPaths[band]) bandPaths[band] = new Path2D();
-      const x = col * sim.cellSize;
-      const y = row * sim.cellSize;
-      bandPaths[band].rect(x, y, sim.cellSize, sim.cellSize);
-
-      const contourBand = Math.floor(height / WATER_TOPO_CONTOUR_INTERVAL);
-      if (col + 1 < sim.cols) {
-        const rightHeight = sim.terrain[idx + 1];
-        if (Math.floor(rightHeight / WATER_TOPO_CONTOUR_INTERVAL) !== contourBand) {
-          contours.moveTo(x + sim.cellSize, y);
-          contours.lineTo(x + sim.cellSize, y + sim.cellSize);
-        }
-      }
-      if (row + 1 < sim.rows) {
-        const belowHeight = sim.terrain[idx + sim.cols];
-        if (Math.floor(belowHeight / WATER_TOPO_CONTOUR_INTERVAL) !== contourBand) {
-          contours.moveTo(x, y + sim.cellSize);
-          contours.lineTo(x + sim.cellSize, y + sim.cellSize);
-        }
-      }
+      bandPaths[band].rect(col * sim.cellSize, row * sim.cellSize, sim.cellSize, sim.cellSize);
     }
   }
 
   for (let band = 0; band < WATER_BAND_COUNT; band += 1) {
     if (!bandPaths[band]) continue;
     const t = (band + 0.5) / WATER_BAND_COUNT;
-    const [r, g, b] = t < 0.5
-      ? lerpColor(WATER_TOPO_LOW_COLOR, WATER_TOPO_MID_COLOR, t / 0.5)
-      : lerpColor(WATER_TOPO_MID_COLOR, WATER_TOPO_HIGH_COLOR, (t - 0.5) / 0.5);
+    const [r, g, b] = lerpColor(WATER_TOPO_SEABED_DEEP_COLOR, WATER_TOPO_SEABED_SHALLOW_COLOR, t);
     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
     ctx.fill(bandPaths[band]);
   }
-
-  ctx.strokeStyle = 'rgba(40, 30, 10, 0.35)';
-  ctx.lineWidth = 1;
-  ctx.stroke(contours);
+  for (let band = 0; band < WATER_BAND_COUNT; band += 1) {
+    const path = bandPaths[WATER_BAND_COUNT + band];
+    if (!path) continue;
+    const t = (band + 0.5) / WATER_BAND_COUNT;
+    const [r, g, b] = lerpColor(WATER_TOPO_LAND_LOW_COLOR, WATER_TOPO_LAND_HIGH_COLOR, t);
+    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    ctx.fill(path);
+  }
 }
 
 // Direct report: "the checkerboard area in the middle is flickering like
@@ -135,30 +121,48 @@ function drawWaterTopology(ctx, sim) {
 const WATER_FADE_ZONE_DEPTH = WATER_MIN_DEPTH * 2.5; // fully faded in by here -- comfortably past the observed ~0.0092-0.0104 wobble
 const WATER_FADE_MAX_ALPHA = 0.5; // matches the main bands' own alpha at t=0 (see lerp(0.5, 0.97, t) below)
 
+// Direct report: "the water is filling in a square pattern." Root cause:
+// each wet cell was painted as a plain axis-aligned rect, so a pool's own
+// outer edge was always a staircase of grid-aligned corners -- correct
+// per-cell, but reads as blocky/artificial rather than a natural pond.
+// Fixed the same way js/flood.js's own renderFlood already solved this
+// exact problem for the real game: paint each cell as a CIRCLE sized to
+// overlap its orthogonal neighbors (radius > half the cell size) instead
+// of a rect, still accumulated into one Path2D per band and filled once
+// (so adjacent circles' overlap reads as one smooth union under the
+// nonzero winding rule, not a stack of separately-composited layers) --
+// a contiguous body of water now has a rounded, organic silhouette
+// instead of a staircase of square corners.
+const WATER_DEPTH_CELL_RADIUS_FACTOR = 0.8;
+
 // Water pass: same single-path-per-band technique, this time bucketed by
 // depth/maxDisplayDepth instead of elevation. `maxDisplayDepth` is a pure
 // display calibration (how deep counts as "fully dark" on screen), not a
 // simulation limit -- the engine itself never caps depth.
 function drawWaterDepth(ctx, sim, maxDisplayDepth) {
   const bandPaths = new Array(WATER_BAND_COUNT);
+  const radius = sim.cellSize * WATER_DEPTH_CELL_RADIUS_FACTOR;
   ctx.fillStyle = `rgb(${WATER_SHALLOW_COLOR.join(', ')})`;
   for (let row = 0; row < sim.rows; row += 1) {
     for (let col = 0; col < sim.cols; col += 1) {
       const idx = row * sim.cols + col;
       const depth = sim.depth[idx];
       if (depth <= 0) continue;
-      const x = col * sim.cellSize;
-      const y = row * sim.cellSize;
+      const x = col * sim.cellSize + sim.cellSize / 2;
+      const y = row * sim.cellSize + sim.cellSize / 2;
       if (depth < WATER_FADE_ZONE_DEPTH) {
         const alpha = Math.min(1, depth / WATER_FADE_ZONE_DEPTH) * WATER_FADE_MAX_ALPHA;
         ctx.globalAlpha = alpha;
-        ctx.fillRect(x, y, sim.cellSize, sim.cellSize);
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
         continue;
       }
       const t = Math.max(0, Math.min(1, depth / maxDisplayDepth));
       const band = Math.min(WATER_BAND_COUNT - 1, Math.floor(t * WATER_BAND_COUNT));
       if (!bandPaths[band]) bandPaths[band] = new Path2D();
-      bandPaths[band].rect(x, y, sim.cellSize, sim.cellSize);
+      bandPaths[band].moveTo(x + radius, y);
+      bandPaths[band].arc(x, y, radius, 0, Math.PI * 2);
     }
   }
   ctx.globalAlpha = 1;
