@@ -408,87 +408,122 @@ const FLOOD_RENDER_NEIGHBOR_OFFSETS = [
   { dc: 1, dr: 1 },
 ];
 
-// Direct follow-up request ("make water behave like actual water
-// physics... IS IT THAT HARD"): the simulation itself was already a real
-// heightmap flow model (see this file's own header comment) well before
-// this change, but the render was still the earlier, much simpler "one
-// overlapping circle per cell, alpha scaled by that cell's own level"
-// pass. Painting translucent circles individually like that makes every
-// cell its own alpha-compositing event -- wherever two neighbors'
-// circles overlap the paint goes darker, and the gap between circle
-// centers stays at a single layer's alpha, so any chain of wet cells
-// reads as a visible string of beads no matter how much the circles
-// overlap. This instead buckets cells into depth tiers (shallow to
-// deep), and for each tier accumulates every one of its cells' circles
-// into a SINGLE path, filled ONCE -- a path's own self-overlap paints as
-// one flat region under the nonzero winding rule, not a stack of
-// separately-composited layers, so a whole pond or stream segment reads
-// as one continuous body of water at that tier's own flat color. Tiers
-// are drawn shallow-to-deep so a deep pond's center still shows the
-// lighter shallow-water halo around its own rim, same as real water
-// looks lighter where it's thin. A slow shared alpha shimmer
-// (animationTime-driven) is this scene's cue that the surface is
-// actually moving, not a static painted shape. Leading-edge foam (a
-// bright rim on any wet cell bordering a much drier one -- the real
-// advancing waterline) gets the same single-path treatment, drawn last
-// so it reads crisp against the body beneath it.
+// Direct report, comparing this to water-lab's own (since-fixed) render:
+// "the water doesn't behave like the water lab." This used to bucket
+// cells into FLOOD_DEPTH_TIERS (4 discrete bands) and batch each band's
+// circles into one Path2D fill -- exactly the technique water-lab/
+// render.js's own drawWaterDepth had before its "why is the water
+// round?? ... looks horrible" bullseye-ring fix (see that file's own
+// history): a radially-symmetric pool buckets into a visible target
+// pattern, and with only 4 bands here (vs water-lab's old 16) the
+// stepping was even coarser. Ported the same fix: depth is bilinearly
+// interpolated at every output PIXEL instead of bucketed per cell, giving
+// a continuous (unbanded) color/alpha gradient across FLOOD_DEPTH_TIERS'
+// own color stops.
 //
-// No ctx.filter blur, deliberately: an earlier version of this function
-// also ran a ctx.filter = 'blur()' pass over each tier to soften its
-// edges further, but a canvas blur filter re-samples the whole filled
-// region (which can cover a large fraction of the map once the flood
-// spreads) EVERY frame, and that turned out to cost enough to visibly
-// lag the game. The single-path-per-tier fill above is what actually
-// fixes the "string of beads" look (one flat-alpha union paint instead
-// of many separately-composited overlapping circles), so the blur was
-// only ever a soft-edge nicety on top of that, not load-bearing -- cut
-// outright rather than throttled, once it was the one thing changed
-// right before the game started lagging.
+// Built on an offscreen layer (floodWaterLayer below), composited onto
+// the main canvas with ONE ctx.drawImage, rather than water-lab's own
+// technique of writing straight into the main canvas' ImageData: this
+// game's background under the water (sand, driftwood, map decor) isn't
+// a simple formula the way water-lab's flat elevation palette is, so
+// there's no way to recompute what's already there to blend into without
+// reading it back -- and reading the canvas back is exactly what water-
+// lab's OWN tainted-canvas SecurityError report was about (any same-
+// origin image drawn via file:// can mark a canvas as unreadable
+// forever). drawImage only ever WRITES to the main canvas, which is
+// always allowed regardless of taint, so this is immune to that failure
+// mode even if something elsewhere in the game ever trips it.
+//
+// Leading-edge foam detection (a wet cell bordering a much drier one)
+// stays cell-based, in its own loop now instead of piggybacked on the
+// old per-tier loop -- unchanged logic, just no longer needs "only the
+// deepest tier" bookkeeping since there's only one pass over the grid.
+// The foam itself keeps drawing straight onto the main canvas via Path2D,
+// same as before; it was never part of the banding problem.
+let floodWaterLayer = null;
+let floodWaterLayerCtx = null;
+
+function floodWaterColorForFill(fill, shimmer) {
+  const t = Math.max(0, Math.min(1, fill));
+  let i = 0;
+  while (i < FLOOD_DEPTH_TIERS.length - 1 && t >= FLOOD_DEPTH_TIERS[i + 1].min) i += 1;
+  const a = FLOOD_DEPTH_TIERS[i];
+  const b = FLOOD_DEPTH_TIERS[Math.min(i + 1, FLOOD_DEPTH_TIERS.length - 1)];
+  const localT = a === b ? 1 : Math.max(0, Math.min(1, (t - a.min) / (b.min - a.min)));
+  const colorA = a.color.split(',').map(Number);
+  const colorB = b.color.split(',').map(Number);
+  const r = Math.round(lerp(colorA[0], colorB[0], localT));
+  const g = Math.round(lerp(colorA[1], colorB[1], localT));
+  const bch = Math.round(lerp(colorA[2], colorB[2], localT));
+  const alpha = Math.max(0.15, Math.min(0.95, 0.5 + t * 0.45 + shimmer)); // continuous version of the old 0.5 + tierIndex*0.16 steps
+  return [r, g, bch, alpha];
+}
+
+function sampleFloodDepth(col, row) {
+  if (!isValidFloodCell(col, row)) return 0;
+  return floodSim.depth[floodIndex(col, row)];
+}
+
 function renderFlood(ctx) {
   ctx.save();
   renderFloodStreambed(ctx);
 
-  const radius = FLOOD_CELL_SIZE * 0.8;
   const shimmer = Math.sin(animationTime * 1.6) * 0.07;
-  const leadingEdgeCells = [];
   const { depth } = floodSim;
 
-  for (let t = 0; t < FLOOD_DEPTH_TIERS.length; t += 1) {
-    const tier = FLOOD_DEPTH_TIERS[t];
-    const nextMin = t + 1 < FLOOD_DEPTH_TIERS.length ? FLOOD_DEPTH_TIERS[t + 1].min : Infinity;
-    let hasAny = false;
-    ctx.beginPath();
-    for (let row = 0; row < FLOOD_ROWS; row += 1) {
-      for (let col = 0; col < FLOOD_COLS; col += 1) {
-        const level = depth[floodIndex(col, row)];
-        if (level <= 1) continue;
-        const fill = level / FLOOD_CELL_MAX;
-        if (fill < tier.min) continue;
-        const { x, y } = floodCellCenter(col, row);
-        ctx.moveTo(x + radius, y);
-        ctx.arc(x, y, radius, 0, Math.PI * 2);
-        hasAny = true;
+  if (!floodWaterLayer) {
+    floodWaterLayer = document.createElement('canvas');
+    floodWaterLayer.width = FLOOD_COLS * FLOOD_CELL_SIZE;
+    floodWaterLayer.height = FLOOD_ROWS * FLOOD_CELL_SIZE;
+    floodWaterLayerCtx = floodWaterLayer.getContext('2d');
+  }
+  const { width, height } = floodWaterLayer;
+  const imageData = floodWaterLayerCtx.createImageData(width, height);
+  const { data } = imageData;
 
-        // Only the deepest tier a cell belongs to needs to check for a
-        // leading edge -- checking at every tier would just re-add the
-        // same cell up to 3 times.
-        if (fill < nextMin) {
-          for (let i = 0; i < FLOOD_RENDER_NEIGHBOR_OFFSETS.length; i += 1) {
-            const nCol = col + FLOOD_RENDER_NEIGHBOR_OFFSETS[i].dc;
-            const nRow = row + FLOOD_RENDER_NEIGHBOR_OFFSETS[i].dr;
-            if (!isValidFloodCell(nCol, nRow)) continue;
-            if (level - depth[floodIndex(nCol, nRow)] > FLOOD_CELL_MAX * 0.12) {
-              leadingEdgeCells.push({ x, y });
-              break;
-            }
-          }
+  for (let py = 0; py < height; py += 1) {
+    const fRow = py / FLOOD_CELL_SIZE - 0.5; // pixel center in cell-space, offset so cell centers land on integers
+    const row0 = Math.floor(fRow);
+    const rowT = fRow - row0;
+    for (let px = 0; px < width; px += 1) {
+      const fCol = px / FLOOD_CELL_SIZE - 0.5;
+      const col0 = Math.floor(fCol);
+      const colT = fCol - col0;
+
+      const d00 = sampleFloodDepth(col0, row0);
+      const d10 = sampleFloodDepth(col0 + 1, row0);
+      const d01 = sampleFloodDepth(col0, row0 + 1);
+      const d11 = sampleFloodDepth(col0 + 1, row0 + 1);
+      if (d00 <= 1 && d10 <= 1 && d01 <= 1 && d11 <= 1) continue; // all 4 corners dry -- any point between them must be too
+      const level = lerp(lerp(d00, d10, colT), lerp(d01, d11, colT), rowT);
+      if (level <= 1) continue;
+
+      const [r, g, b, alpha] = floodWaterColorForFill(level / FLOOD_CELL_MAX, shimmer);
+      const idx = (py * width + px) * 4;
+      data[idx] = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = Math.round(alpha * 255);
+    }
+  }
+  floodWaterLayerCtx.putImageData(imageData, 0, 0);
+  ctx.drawImage(floodWaterLayer, 0, 0);
+
+  const leadingEdgeCells = [];
+  for (let row = 0; row < FLOOD_ROWS; row += 1) {
+    for (let col = 0; col < FLOOD_COLS; col += 1) {
+      const level = depth[floodIndex(col, row)];
+      if (level <= 1) continue;
+      for (let i = 0; i < FLOOD_RENDER_NEIGHBOR_OFFSETS.length; i += 1) {
+        const nCol = col + FLOOD_RENDER_NEIGHBOR_OFFSETS[i].dc;
+        const nRow = row + FLOOD_RENDER_NEIGHBOR_OFFSETS[i].dr;
+        if (!isValidFloodCell(nCol, nRow)) continue;
+        if (level - depth[floodIndex(nCol, nRow)] > FLOOD_CELL_MAX * 0.12) {
+          const { x, y } = floodCellCenter(col, row);
+          leadingEdgeCells.push({ x, y });
+          break;
         }
       }
-    }
-    if (hasAny) {
-      const alpha = Math.max(0.15, Math.min(0.95, 0.5 + t * 0.16 + shimmer));
-      ctx.fillStyle = `rgba(${tier.color}, ${alpha})`;
-      ctx.fill();
     }
   }
 
