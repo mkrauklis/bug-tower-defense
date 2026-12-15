@@ -339,9 +339,16 @@ WATER_PIPE_SPRITE.addEventListener('load', () => {
 // few pixels drawn slightly INSIDE that shadow rather than sitting flush
 // on top of it, is what actually sells "emerging from a hole in the
 // ground" instead of "a sticker pasted onto the terrain".
+// Direct request: "can we turn the start pipe? Have the ability to
+// rotate it so it can be oriented in a direction?" -- sim.start.angle
+// (degrees, 0 = straight up, see engine.js's setWaterSimStart) is applied
+// around the pipe's own base point (x, y), so it swivels in place like a
+// hinge rather than orbiting somewhere else on the map. The buried-shadow
+// ellipse underneath is left un-rotated -- it reads the same either way.
 function drawWaterStart(ctx, sim) {
   if (!sim.start) return;
   const { x, y } = sim.start;
+  const angle = ((sim.start.angle || 0) * Math.PI) / 180;
   const pipeHeight = Math.max(18, sim.cellSize * 5);
   const pipeWidth = pipeHeight * (WATER_PIPE_SPRITE.naturalWidth / WATER_PIPE_SPRITE.naturalHeight || 0.75);
   const embed = pipeHeight * 0.12;
@@ -351,6 +358,9 @@ function drawWaterStart(ctx, sim) {
   ctx.ellipse(x, y, pipeWidth * 0.55, pipeWidth * 0.28, 0, 0, Math.PI * 2);
   ctx.fill();
   if (waterPipeSpriteFaded) {
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.translate(-x, -y);
     ctx.drawImage(waterPipeSpriteFaded, x - pipeWidth / 2, y - pipeHeight + embed, pipeWidth, pipeHeight);
   }
   ctx.restore();

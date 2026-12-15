@@ -39,6 +39,10 @@ const el = {
   brushStrengthValue: document.getElementById('brush-strength-value'),
   targetHeight: document.getElementById('target-height'),
   targetHeightValue: document.getElementById('target-height-value'),
+  startAngle: document.getElementById('start-angle'),
+  startAngleValue: document.getElementById('start-angle-value'),
+  startRate: document.getElementById('start-rate'),
+  startRateValue: document.getElementById('start-rate-value'),
   endRadius: document.getElementById('end-radius'),
   endRadiusValue: document.getElementById('end-radius-value'),
   statCastleHealth: document.getElementById('stat-castle-health'),
@@ -111,9 +115,17 @@ function bindSliderDisplay(input, display, decimals) {
 bindSliderDisplay(el.brushRadius, el.brushRadiusValue, 0);
 bindSliderDisplay(el.brushStrength, el.brushStrengthValue, 0);
 bindSliderDisplay(el.targetHeight, el.targetHeightValue, 0);
+bindSliderDisplay(el.startAngle, el.startAngleValue, 0);
+bindSliderDisplay(el.startRate, el.startRateValue, 0);
 bindSliderDisplay(el.endRadius, el.endRadiusValue, 0);
-// Live-resize an already-placed end marker's damage radius too, not just
-// the slider's own label -- no need to re-click just to tweak the size.
+// Live-adjust an already-placed start/end marker too, not just the
+// slider's own label -- no need to re-place either one to tweak it.
+el.startAngle.addEventListener('input', () => {
+  if (sim && sim.start) sim.start.angle = Number(el.startAngle.value);
+});
+el.startRate.addEventListener('input', () => {
+  if (sim && sim.start) sim.start.pourRate = Number(el.startRate.value);
+});
 el.endRadius.addEventListener('input', () => {
   if (sim && sim.end) sim.end.radius = Number(el.endRadius.value);
 });
@@ -146,6 +158,12 @@ function loadTopoIntoEditor(topo) {
   el.newHeight.value = sim.rows * sim.cellSize;
   el.newCellSize.value = String(sim.cellSize);
   el.mapName.value = topo.name || el.mapName.value;
+  if (sim.start) {
+    el.startAngle.value = String(sim.start.angle);
+    el.startAngleValue.textContent = String(sim.start.angle);
+    el.startRate.value = String(sim.start.pourRate);
+    el.startRateValue.textContent = String(sim.start.pourRate);
+  }
   if (sim.end) {
     el.endRadius.value = String(sim.end.radius);
     el.endRadiusValue.textContent = String(sim.end.radius);
@@ -231,8 +249,10 @@ canvas.addEventListener('mousedown', (evt) => {
   }
   if (tool === 'start' && !testWaterEnabled) {
     // One-shot placement, same as the eyedropper -- a pipe isn't
-    // something you'd "hold and drag" to build up.
-    setWaterSimStart(sim, p.x, p.y);
+    // something you'd "hold and drag" to build up. Picks up whatever the
+    // angle/rate sliders are currently set to, same as 'end' below reads
+    // its own radius slider at placement time.
+    setWaterSimStart(sim, p.x, p.y, Number(el.startAngle.value), Number(el.startRate.value));
     return;
   }
   if (tool === 'end' && !testWaterEnabled) {
@@ -264,7 +284,8 @@ const BULLDOZER_CONVERGE_PER_SECOND = 6;
 // The start pipe's own continuous output -- same shape as the manual
 // faucet (pourWaterBrush), just always-on instead of click-driven, and a
 // tighter radius since it's meant to read as "a pipe", not a wide hose.
-const PIPE_POUR_RATE = 220;
+// The RATE itself is per-map now (sim.start.pourRate, see "Water rate"
+// slider above) -- only the outlet radius is still a fixed lab constant.
 const PIPE_OUTLET_RADIUS = 14;
 
 let lastFrameTime = performance.now();
@@ -288,7 +309,7 @@ function frame(now) {
     // The pipe pours on its own the whole time test water is running --
     // direct request's whole point of a "start" marker is a water source
     // you place once, not one you have to keep clicking.
-    if (sim.start) pourWaterBrush(sim, sim.start.x, sim.start.y, PIPE_OUTLET_RADIUS, PIPE_POUR_RATE, dt);
+    if (sim.start) pourWaterBrush(sim, sim.start.x, sim.start.y, PIPE_OUTLET_RADIUS, sim.start.pourRate, dt);
     stepWaterSim(sim, dt, WATER_FLOW_RATE_DEFAULT);
     const damage = drainWaterEnd(sim, dt);
     castleHealth = Math.max(0, castleHealth - damage);

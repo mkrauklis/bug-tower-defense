@@ -55,7 +55,9 @@ function resetCastleHealth() {
   castleHealth = CASTLE_START_HEALTH;
   lastDamageRate = 0;
 }
-const PIPE_POUR_RATE = 220;
+// Rate itself is per-map now (sim.start.pourRate, set in the editor's
+// "Water rate" slider) -- only the outlet radius is still a fixed lab
+// constant here.
 const PIPE_OUTLET_RADIUS = 14;
 
 function buildSim(cols, rows, cellSize, preset) {
@@ -209,7 +211,7 @@ function frame(now) {
   // A loaded topology's own pipe pours on its own, same as the editor's
   // test-water mode -- this page has no separate "enabled" toggle, so it
   // just always runs once a start marker exists.
-  if (sim.start) pourWaterBrush(sim, sim.start.x, sim.start.y, PIPE_OUTLET_RADIUS, PIPE_POUR_RATE, dt);
+  if (sim.start) pourWaterBrush(sim, sim.start.x, sim.start.y, PIPE_OUTLET_RADIUS, sim.start.pourRate, dt);
   stepWaterSim(sim, dt, Number(el.flowRate.value));
   const damage = drainWaterEnd(sim, dt);
   castleHealth = Math.max(0, castleHealth - damage);

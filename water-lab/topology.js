@@ -27,8 +27,14 @@ function createSimFromTopology(topo) {
   for (let i = 0; i < count; i += 1) sim.terrain[i] = topo.heights[i];
   // Older (version 1) saved topologies simply have no start/end field at
   // all -- `|| null` reads those the same as "nothing placed yet" rather
-  // than needing a version check.
+  // than needing a version check. A start saved before pipe angle/rate
+  // existed just won't have those two fields either -- backfill the same
+  // defaults setWaterSimStart itself uses for a freshly-placed one.
   sim.start = topo.start || null;
+  if (sim.start) {
+    if (sim.start.angle == null) sim.start.angle = WATER_START_DEFAULT_ANGLE;
+    if (sim.start.pourRate == null) sim.start.pourRate = WATER_START_DEFAULT_POUR_RATE;
+  }
   sim.end = topo.end || null;
   return sim;
 }

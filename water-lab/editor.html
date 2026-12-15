@@ -75,11 +75,21 @@
       <button class="lab-btn" id="tool-end-btn">Place end</button>
     </div>
     <div class="lab-row" style="margin-top:10px;">
+      <label for="start-angle">Pipe angle</label>
+      <input type="range" id="start-angle" min="0" max="350" step="10" value="0" />
+      <span class="lab-value" id="start-angle-value">0</span>
+    </div>
+    <div class="lab-row">
+      <label for="start-rate">Water rate</label>
+      <input type="range" id="start-rate" min="20" max="600" step="10" value="220" />
+      <span class="lab-value" id="start-rate-value">220</span>
+    </div>
+    <div class="lab-row">
       <label for="end-radius">Castle radius</label>
       <input type="range" id="end-radius" min="15" max="200" step="1" value="70" />
       <span class="lab-value" id="end-radius-value">70</span>
     </div>
-    <p class="lab-hint">Start: click to place the water source -- it pipes in from whichever map edge is closest. End: click to place the sand castle; water pooling within "Castle radius" of it drains its health (see Test water below).</p>
+    <p class="lab-hint">Start: click to place the water source -- it pipes in from whichever map edge is closest. "Pipe angle" turns the pipe in place, "Water rate" sets how fast it pours (both adjustable after placing it too). End: click to place the sand castle; water pooling within "Castle radius" of it drains its health (see Test water below).</p>
   </div>
 
   <div class="lab-section">

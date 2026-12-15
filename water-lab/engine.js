@@ -388,9 +388,28 @@ function nearestWallPoint(sim, x, y) {
   return { x, y: worldH, side: 'bottom' };
 }
 
-function setWaterSimStart(sim, x, y) {
+// Direct request: "can we turn the start pipe? Have the ability to
+// rotate it so it can be oriented in a direction?" -- angle is degrees,
+// 0 = straight up (the sprite's own un-rotated orientation), applied by
+// render.js around the pipe's own base point. Also carries the map's own
+// pour rate now (previously a single hardcoded PIPE_POUR_RATE shared by
+// every map -- direct request: "add the ability to control the rate of
+// water on a map") -- both are level-design data, saved/loaded with the
+// topology the same way start.x/y already were.
+const WATER_START_DEFAULT_ANGLE = 0;
+const WATER_START_DEFAULT_POUR_RATE = 220; // matches editor.js/sim.js's own historical PIPE_POUR_RATE
+
+function setWaterSimStart(sim, x, y, angle, pourRate) {
   const wall = nearestWallPoint(sim, x, y);
-  sim.start = { x, y, wallX: wall.x, wallY: wall.y, side: wall.side };
+  sim.start = {
+    x,
+    y,
+    wallX: wall.x,
+    wallY: wall.y,
+    side: wall.side,
+    angle: angle == null ? WATER_START_DEFAULT_ANGLE : angle,
+    pourRate: pourRate == null ? WATER_START_DEFAULT_POUR_RATE : pourRate,
+  };
 }
 
 function setWaterSimEnd(sim, x, y, radius) {
