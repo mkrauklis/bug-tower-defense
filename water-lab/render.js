@@ -18,6 +18,20 @@ const WATER_TOPO_LAND_HIGH_COLOR = [230, 213, 171];    // highest peaks -- pale 
 const WATER_TOPO_SEABED_SHALLOW_COLOR = [150, 150, 150]; // just below sea level -- lighter grey
 const WATER_TOPO_SEABED_DEEP_COLOR = [55, 58, 62];        // deepest seafloor -- darker grey
 
+// Direct report: "the ground color is too dark." The engine's own sculpt
+// ceiling (WATER_TOPO_MIN_HEIGHT/MAX_HEIGHT, +-120) is how HIGH a brush
+// can push a cell, not how high real maps actually get sculpted -- a
+// typical pile/channel sits well under that (tens of units, not 120), so
+// normalizing color against the full engine ceiling compressed nearly
+// all real terrain into the darkest sliver of each ramp. These are a
+// separate, smaller, purely-cosmetic reference range: still FIXED (not
+// re-normalized per map, same reasoning as the ramp itself), just
+// calibrated to where typical terrain actually sits so the full light-
+// dark range is reachable without needing to sculpt all the way to the
+// engine's own extremes.
+const WATER_TOPO_LAND_VISUAL_MAX_HEIGHT = 55;
+const WATER_TOPO_SEABED_VISUAL_MAX_DEPTH = 55;
+
 const WATER_SHALLOW_COLOR = [137, 207, 230]; // light blue -- direct request's "shallow water is lighter blue"
 const WATER_DEEP_COLOR = [8, 34, 74];        // dark navy -- "deep water is dark blue"
 
@@ -36,10 +50,10 @@ function lerpColor(colorA, colorB, t) {
 // into a small band count) -- see drawWaterTopology's own comment for why.
 function waterTopoColorForHeight(height) {
   if (height < 0) {
-    const t = Math.max(0, Math.min(1, (height - WATER_TOPO_MIN_HEIGHT) / -WATER_TOPO_MIN_HEIGHT));
-    return lerpColor(WATER_TOPO_SEABED_DEEP_COLOR, WATER_TOPO_SEABED_SHALLOW_COLOR, t);
+    const t = Math.max(0, Math.min(1, -height / WATER_TOPO_SEABED_VISUAL_MAX_DEPTH));
+    return lerpColor(WATER_TOPO_SEABED_SHALLOW_COLOR, WATER_TOPO_SEABED_DEEP_COLOR, t);
   }
-  const t = Math.max(0, Math.min(1, height / WATER_TOPO_MAX_HEIGHT));
+  const t = Math.max(0, Math.min(1, height / WATER_TOPO_LAND_VISUAL_MAX_HEIGHT));
   return lerpColor(WATER_TOPO_LAND_LOW_COLOR, WATER_TOPO_LAND_HIGH_COLOR, t);
 }
 
@@ -232,6 +246,15 @@ function applyBlobShading(ctx, x, y, r) {
   });
 }
 
+// Direct follow-up: "please use the new sandcastle sprite for the end" --
+// same raw_assets/sandcastle.png -> sprites/terrain/sand-castle.png the
+// real game now draws (js/sprites.js's SPRITE_MANIFEST), loaded here as
+// its own local Image() same as WATER_PIPE_SPRITE below -- water-lab has
+// no js/sprites.js registry to depend on, so this is a self-contained
+// copy, not an import.
+const WATER_CASTLE_SPRITE = new Image();
+WATER_CASTLE_SPRITE.src = '../sprites/terrain/sand-castle.png';
+
 function drawSandCastle(ctx, x, y, size, time = 0) {
   const sandShadow = shadeColor('#d9c192', -18);
   const stone = '#cdb27e';
@@ -243,6 +266,18 @@ function drawSandCastle(ctx, x, y, size, time = 0) {
   ctx.beginPath();
   ctx.ellipse(x, y + size * 0.55, size * 1.25, size * 0.5, 0, 0, Math.PI * 2);
   ctx.fill();
+
+  if (WATER_CASTLE_SPRITE.complete && WATER_CASTLE_SPRITE.naturalWidth > 0) {
+    const h = size * 2.2;
+    const w = h * (WATER_CASTLE_SPRITE.naturalWidth / WATER_CASTLE_SPRITE.naturalHeight);
+    const groundY = y + size * 0.55;
+    const previous = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(WATER_CASTLE_SPRITE, x - w / 2, groundY - h, w, h);
+    ctx.imageSmoothingEnabled = previous;
+    ctx.restore();
+    return;
+  }
 
   const drawTurret = (tx, ty, theight, twidth) => {
     ctx.fillStyle = stone;
@@ -398,18 +433,17 @@ function getWaterStartOutlet(sim) {
 // rotate it so it can be oriented in a direction?" -- sim.start.angle
 // (degrees, 0 = straight up, see engine.js's setWaterSimStart) is applied
 // around the pipe's own base point (x, y), so it swivels in place like a
-// hinge rather than orbiting somewhere else on the map. The buried-shadow
-// ellipse underneath is left un-rotated -- it reads the same either way.
+// hinge rather than orbiting somewhere else on the map.
+// Direct report: "we don't need a hole under the pipe" -- the buried-
+// shadow ellipse previously drawn here read as a dark pit/crater next to
+// the pipe rather than a shadow, especially once the ground palette got
+// lighter overall; dropped entirely.
 function drawWaterStart(ctx, sim) {
   if (!sim.start) return;
   const { x, y } = sim.start;
   const angle = ((sim.start.angle || 0) * Math.PI) / 180;
   const { pipeHeight, pipeWidth, embed } = getWaterPipeGeometry(sim);
   ctx.save();
-  ctx.fillStyle = 'rgba(40, 30, 20, 0.45)';
-  ctx.beginPath();
-  ctx.ellipse(x, y, pipeWidth * 0.55, pipeWidth * 0.28, 0, 0, Math.PI * 2);
-  ctx.fill();
   if (waterPipeSpriteFaded) {
     ctx.translate(x, y);
     ctx.rotate(angle);

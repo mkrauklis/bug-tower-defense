@@ -88,6 +88,28 @@ function drawCenteredSpriteNatural(ctx, key, x, y, targetSize, pixelArt = false)
   return true;
 }
 
+// Like drawCenteredSpriteNatural, but anchored at its own bottom-center
+// (x, groundY) instead of centered on (x, y) -- for a ground-sitting prop
+// (the Sand Castle) whose procedural equivalent already treats its own Y
+// as a baseline, not a true center, so swapping in a sprite needs the
+// same "where's the ground" anchor or it floats/sinks relative to its own
+// shadow.
+function drawSpriteBottomAnchored(ctx, key, x, groundY, targetHeight, pixelArt = false) {
+  if (!isSpriteReady(key)) return false;
+  const img = spriteImages[key];
+  const scale = targetHeight / img.naturalHeight;
+  const w = img.naturalWidth * scale;
+  if (pixelArt) {
+    const previous = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, x - w / 2, groundY - targetHeight, w, targetHeight);
+    ctx.imageSmoothingEnabled = previous;
+  } else {
+    ctx.drawImage(img, x - w / 2, groundY - targetHeight, w, targetHeight);
+  }
+  return true;
+}
+
 // Multi-frame animation support (Crab tower follow-up): every sprite
 // above is exactly one static pose. An "animation" here is just a named,
 // ordered list of those same sprite-registry keys played back at a fixed
@@ -186,6 +208,11 @@ const SPRITE_MANIFEST = {
   // salmon/pink, yellow-green, orange, purple, teal, gold) so the existing
   // deterministic scatter's color choice still lines up with a sprite choice.
   'terrain-sand-castle-tile': 'sprites/terrain/sand-castle-tile.png',
+  // The castle structure itself (direct follow-up, replacing the
+  // procedural placeholder drawSandCastle (map.js) used to draw --
+  // manipulated from the user's own raw_assets/sandcastle.png via
+  // pixelate.py rather than redrawn from a description).
+  'sandCastle': 'sprites/terrain/sand-castle.png',
   'decor-starfish-1': 'sprites/decor/starfish-1.png',
   'decor-starfish-2': 'sprites/decor/starfish-2.png',
   'decor-starfish-3': 'sprites/decor/starfish-3.png',

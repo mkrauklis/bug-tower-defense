@@ -667,13 +667,20 @@ function drawLootPiece(ctx, x, y, kind, color) {
   ctx.restore();
 }
 
-// Reference image (direct request: "this is what the sand castle should
-// look like"): a sand mound base, 2 flanking crenellated turrets, a
+// Direct follow-up: "please use the new sandcastle sprite for the end" --
+// raw_assets/sandcastle.png pixelated into sprites/terrain/sand-castle.png
+// (SPRITE_MANIFEST, sprites.js) replaces the procedural placeholder below.
+// Same "sprite first, fall back to the hand-drawn version while it's
+// still loading" pattern as every other sprite in this file -- the
+// ground shadow ellipse stays either way, drawn first so the sprite
+// photo-composites onto it the same way the procedural castle's own base
+// always has. Original reference-image comment, now describing the
+// fallback only: a sand mound base, 2 flanking crenellated turrets, a
 // smaller crenellated turret tucked behind center, a taller center tower
 // with its own conical roof/small arched doorway/red flag, and one larger
-// arched doorway at the base. Procedural placeholder (see this section's
-// own top comment) -- every proportion below is this assistant's own
-// judgment call, not measured off the reference.
+// arched doorway at the base. Procedural placeholder -- every proportion
+// below is this assistant's own judgment call, not measured off the
+// reference.
 function drawSandCastle(ctx, x, y, size, time = 0) {
   const sandShadow = shadeColor('#d9c192', -18);
   const stone = '#cdb27e';
@@ -685,6 +692,12 @@ function drawSandCastle(ctx, x, y, size, time = 0) {
   ctx.beginPath();
   ctx.ellipse(x, y + size * 0.55, size * 1.25, size * 0.5, 0, 0, Math.PI * 2);
   ctx.fill();
+
+  if (isSpriteReady('sandCastle')) {
+    drawSpriteBottomAnchored(ctx, 'sandCastle', x, y + size * 0.55, size * 2.2, true);
+    ctx.restore();
+    return;
+  }
 
   const drawTurret = (tx, ty, theight, twidth) => {
     ctx.fillStyle = stone;
