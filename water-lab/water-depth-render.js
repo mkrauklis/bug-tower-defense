@@ -112,8 +112,16 @@ const WATER_PIPE_SPRITE = new Image();
 
 // Shared geometry between drawWaterStart and getWaterStartOutlet below --
 // kept in one place so the two can never drift apart.
+// sim.pipeScale lets a host decouple the pipe's own on-screen size from
+// the grid's simulation resolution -- direct need: the real game picked
+// a finer FLOOD_CELL_SIZE purely to smooth out rendering, and without
+// this the pipe sprite (tied to cellSize below) would shrink right along
+// with it, for a reason that has nothing to do with how big a pipe
+// should look. Falls back to sim.cellSize when unset, so water-lab's own
+// pages (where cellSize genuinely IS the zoom level the pipe should
+// scale with) are unaffected.
 function getWaterPipeGeometry(sim) {
-  const pipeHeight = Math.max(18, sim.cellSize * 5);
+  const pipeHeight = Math.max(18, (sim.pipeScale || sim.cellSize) * 5);
   const pipeWidth = pipeHeight * (WATER_PIPE_SPRITE.naturalWidth / WATER_PIPE_SPRITE.naturalHeight || 0.75);
   const embed = pipeHeight * 0.12;
   return { pipeHeight, pipeWidth, embed };

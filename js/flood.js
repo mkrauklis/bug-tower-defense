@@ -59,7 +59,12 @@
 // matching line).
 WATER_PIPE_SPRITE.src = 'sprites/terrain/pipe.png';
 
-const FLOOD_CELL_SIZE = 20;
+const FLOOD_CELL_SIZE = 8;
+// The pipe sprite's own size is tuned against this (see resetFlood's own
+// floodSim.pipeScale, and getWaterPipeGeometry's comment in water-depth-
+// render.js) rather than FLOOD_CELL_SIZE directly, so a grid-resolution
+// change (purely a rendering-smoothness knob) never shrinks or grows it.
+const FLOOD_PIPE_VISUAL_SCALE = 20;
 const FLOOD_COLS = Math.ceil(MAP_WORLD_WIDTH / FLOOD_CELL_SIZE);
 const FLOOD_ROWS = Math.ceil(MAP_WORLD_HEIGHT / FLOOD_CELL_SIZE);
 // water-lab's own depth is intentionally unclamped (a pool can keep
@@ -341,6 +346,7 @@ function getFloodPipeAngle(stream) {
 
 function resetFlood() {
   floodSim = createWaterSim(FLOOD_COLS, FLOOD_ROWS, FLOOD_CELL_SIZE);
+  floodSim.pipeScale = FLOOD_PIPE_VISUAL_SCALE;
   buildFloodTerrain();
   const stream = getActiveMap().stream;
   if (stream && stream.length > 0) {
