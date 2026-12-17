@@ -1361,7 +1361,7 @@ function updateTowerDrain(tower, deltaSeconds) {
   tower.attackFlash = Math.max(0, tower.attackFlash - deltaSeconds);
   tower.attackCooldown = Math.max(0, tower.attackCooldown - deltaSeconds);
 
-  const drainPerSecond = tower.stats.damage / tower.stats.attackInterval;
+  const drainPerSecond = (tower.stats.damage / tower.stats.attackInterval) * FLOOD_DRAIN_RATE_MULTIPLIER;
   const drained = drainFloodInRadius(tower.x, tower.y, tower.stats.range, drainPerSecond, deltaSeconds);
   if (drained <= 0) return;
 

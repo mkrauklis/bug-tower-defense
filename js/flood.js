@@ -52,15 +52,21 @@
 // the sink/pull over would let the castle clear itself regardless of tower
 // placement, undermining the entire point of the mode.
 
+// WATER_PIPE_SPRITE itself is declared in water-depth-render.js (shared
+// with water-lab's own pages) -- only its `.src` has to be set per host,
+// since index.html sits at the repo root while water-lab/*.html live one
+// level below sprites/ (see that file's own comment, and render.js's
+// matching line).
+WATER_PIPE_SPRITE.src = 'sprites/terrain/pipe.png';
+
 const FLOOD_CELL_SIZE = 20;
 const FLOOD_COLS = Math.ceil(MAP_WORLD_WIDTH / FLOOD_CELL_SIZE);
 const FLOOD_ROWS = Math.ceil(MAP_WORLD_HEIGHT / FLOOD_CELL_SIZE);
 // water-lab's own depth is intentionally unclamped (a pool can keep
 // getting deeper). Sand Castle's tuned damage numbers
-// (FLOOD_GOAL_DAMAGE_THRESHOLD) and render tiers (FLOOD_DEPTH_TIERS'
-// `min` fractions) both assume the old 0..100 ceiling, so updateFlood()
-// re-clamps depth to it every tick -- the same "danger can only climb so
-// high" ceiling the original tier-capped level always had.
+// (FLOOD_GOAL_DAMAGE_THRESHOLD) assume the old 0..100 ceiling, so
+// updateFlood() re-clamps depth to it every tick -- the same "danger can
+// only climb so high" ceiling the original tier-capped level always had.
 const FLOOD_CELL_MAX = 100;
 
 // Terrain heightmap shape (see buildFloodTerrain()): how much lower the
@@ -73,19 +79,18 @@ const FLOOD_CHANNEL_DEPTH = 60;
 const FLOOD_CHANNEL_WIDTH = 50;
 const FLOOD_GLOBAL_TILT = 30;
 
-// Direct report: "it's still using the old engine... update this to use
-// the new water physics engine" -- stepWaterSim itself has been the
-// water-lab engine since the Sand Castle rework (see this file's own
-// header), but buildFloodTerrain's channel was a perfectly smooth
-// analytic bowl (same parabolic cross-section at every point along the
-// stream, levelling into a flat tilted shore) -- there's no unevenness
-// for real flow physics to actually act on, so it fills as one uniform
-// flat band no matter how good the underlying sim is. This is what water-
-// lab's own sculpted maps have that this formula-built one didn't: gentle
-// natural bumps and dips, so the channel floor has its own shallow/deep
-// spots and the banks aren't flat sand, and water pools unevenly and
-// finds its own level like it does on a hand-sculpted water-lab terrain.
-const FLOOD_CHANNEL_NOISE_STRENGTH = 0.4; // channel floor depth varies +-40% of its formula value
+// Direct report (reversing an earlier one -- see git history for "it's
+// still using the old engine... make the channel floor have bumps"):
+// "make the path to the castle a smooth gradient in a channel." The
+// channel floor itself no longer has any noise added to its depth at
+// all -- a pure analytic bowl along the stream's own arc length, same
+// shape every step of the way, so water finds one continuous downhill
+// gradient to follow instead of pooling behind random bumps. Dry banks
+// well outside the channel keep their own gentle noise texture (so the
+// whole map isn't a featureless flat plane), faded OUT toward the
+// channel's own centerline (via `1 - falloff` below) rather than applied
+// uniformly, so that fade-out doesn't put any bump back into the channel
+// itself right where it fades.
 const FLOOD_BANK_NOISE_AMPLITUDE = 10; // small hills/dips on the banks and shore, independent of the channel
 
 const FLOOD_GOAL_DAMAGE_THRESHOLD = 25; // per-cell level before the castle starts actually taking damage
@@ -106,6 +111,27 @@ const FLOOD_ROUND_DURATION = 25;
 // How many Shells a tower earns per unit of water it actually drains --
 // replaces the old per-kill bounty economy (there's nothing left to kill).
 const FLOOD_SHELLS_PER_DRAIN = 0.12;
+
+// Direct report, playing a real run: "I can only afford to place one
+// crab and the water moves right past it." Root cause: a tower's flood-
+// drain rate (updateTowerDrain(), game.js) reuses its combat `damage` /
+// `attackInterval` stats unchanged, but those were tuned for fighting
+// actual enemy HP pools (7-220, enemies.js) in Sandbox/Archery, not for
+// keeping up with FLOOD_BASE_SOURCE_RATE above (46 water units/second,
+// scaled against a 100-per-cell ceiling) -- a single starting Crab's
+// combat stats (damage 4, attackInterval 0.7) only drain ~5.7 units/sec,
+// under 1/8th of what's pouring in even at round 1, so of course the
+// tide just flows past it no matter where it's placed. This multiplier
+// scales ONLY the flood-drain side of that same calculation (applied in
+// updateTowerDrain(), never touching tower.stats.damage itself, so
+// Sandbox/Archery combat balance against real enemies is untouched) --
+// picked so a single base-tier Crab's drain roughly matches the round-1
+// source rate (5.7 * 8 = ~46), meaning one well-placed crab can just
+// about hold the round-1 tide at a single chokepoint, same as the
+// original "make a stand" design intent, with FLOOD_SOURCE_GROWTH_PER_
+// ROUND then pushing the player toward upgrades/more crabs over time
+// instead of making a lone crab feel pointless from round 1 on.
+const FLOOD_DRAIN_RATE_MULTIPLIER = 8;
 
 // The water-lab sim backing this grid -- floodSim.depth/floodSim.terrain/
 // floodSim.blocked ARE the old floodGrid/floodTerrain/per-cell obstacle
@@ -182,17 +208,66 @@ function distanceToPolyline(px, py, points) {
   return min;
 }
 
+// Same closest-point search as distanceToPolyline, but also reports how
+// far along the polyline's own total length that closest point sits (0 at
+// the first waypoint, 1 at the last) -- see buildFloodTerrain()'s own
+// comment for why this replaced a plain x-coordinate fraction.
+// `cumulativeLengths[i]` is the arc length from the polyline's start up to
+// waypoint i; `totalLength` is `cumulativeLengths[points.length - 1]`.
+function progressAlongPolyline(px, py, points, cumulativeLengths, totalLength) {
+  let minDist = Infinity;
+  let progress = 0;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const x1 = points[i].x;
+    const y1 = points[i].y;
+    const x2 = points[i + 1].x;
+    const y2 = points[i + 1].y;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lengthSq = dx * dx + dy * dy;
+    const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lengthSq));
+    const closestX = x1 + t * dx;
+    const closestY = y1 + t * dy;
+    const d = Math.hypot(px - closestX, py - closestY);
+    if (d < minDist) {
+      minDist = d;
+      const segLength = Math.sqrt(lengthSq);
+      progress = totalLength > 0 ? (cumulativeLengths[i] + t * segLength) / totalLength : 0;
+    }
+  }
+  return progress;
+}
+
 // Builds the flood's own terrain heightmap and obstacle mask -- see this
 // file's header comment for the overall shape. Two additive height
 // components: a shallow, smooth-walled valley carved along the active
 // map's own `stream` polyline (SAND_CASTLE_STREAM, map.js) -- lower at the
 // stream's own centerline, leveling off to 0 beyond FLOOD_CHANNEL_WIDTH --
-// plus a gentle overall tilt from the shore (x=0) down toward the castle's
-// own x position, so a spillover outside the channel still generally
-// trends toward the castle instead of just sideways. A map with no
-// `stream` of its own (only Archery Range right now, which never runs the
-// flood at all) gets flat terrain -- every height stays 0, same as before
-// this heightmap existed.
+// plus a gentle overall tilt that follows how far along the STREAM'S OWN
+// PATH each cell sits (not just its raw x coordinate), so a spillover
+// outside the channel still generally trends toward the castle instead of
+// just sideways. A map with no `stream` of its own (only Archery Range
+// right now, which never runs the flood at all) gets flat terrain --
+// every height stays 0, same as before this heightmap existed.
+//
+// Direct report, on Serpentine Cove (a switchbacked stream that doubles
+// back vertically, barely moving in x within a single bend): "this
+// doesn't look at all like it's our water physics engine" -- water pooled
+// in disconnected patches with a dry gap stalled mid-channel, instead of
+// one continuous advancing front. Root cause: this file's tilt used to be
+// a flat `x / goal.x` fraction -- for Sand Castle's own left-to-right
+// stream that's almost the same thing as "progress along the stream," so
+// it always reinforced the channel's own downhill direction. But within
+// one of Serpentine Cove's vertical legs, x barely changes at all, so
+// that tilt gave almost zero push along the one direction water actually
+// needed to travel -- it had nothing but the channel's own noise-bumped
+// cross-section to crawl forward on, so it pooled and stalled behind
+// every little random bump instead of reliably flowing on through. Fixed
+// by measuring tilt from each cell's progress ALONG THE STREAM'S OWN ARC
+// LENGTH (progressAlongPolyline() above) instead of its raw x -- this
+// still reduces to essentially the same thing Sand Castle always had
+// (its stream is itself roughly monotonic in x), so this is a strict
+// generalization, not a Sand-Castle-specific behavior change.
 // Deterministic "fake Perlin" value, 3 octaves of sine at offset phases/
 // frequencies -- cheap, seamless, and (unlike a hash-grid noise) needs no
 // lookup table, which matters here since it runs once per cell on every
@@ -210,22 +285,37 @@ function floodTerrainNoise(x, y) {
 function buildFloodTerrain() {
   const stream = getActiveMap().stream;
   const hasStream = Boolean(stream && stream.length > 1);
-  const goal = MAP_GOAL;
-  const tiltSpan = goal ? Math.max(1, goal.x) : MAP_WORLD_WIDTH;
+  let cumulativeLengths = null;
+  let totalStreamLength = 0;
+  if (hasStream) {
+    cumulativeLengths = [0];
+    for (let i = 0; i < stream.length - 1; i += 1) {
+      totalStreamLength += Math.hypot(stream[i + 1].x - stream[i].x, stream[i + 1].y - stream[i].y);
+      cumulativeLengths.push(totalStreamLength);
+    }
+  }
   for (let row = 0; row < FLOOD_ROWS; row += 1) {
     for (let col = 0; col < FLOOD_COLS; col += 1) {
       const { x, y } = floodCellCenter(col, row);
       const idx = floodIndex(col, row);
       const noise = floodTerrainNoise(x, y);
       let channelDepth = 0;
+      let tilt = 0;
+      // Bank noise fades OUT toward the channel's own centerline (instead of
+      // applying everywhere uniformly) so it never puts a bump back into
+      // the one smooth gradient the channel itself is supposed to be --
+      // stays at full strength (1) off the stream entirely (no `hasStream`
+      // at all, e.g. Archery Range) since there's no channel to fade toward.
+      let bankNoiseFactor = 1;
       if (hasStream) {
         const dist = distanceToPolyline(x, y, stream);
         const falloff = Math.max(0, 1 - dist / FLOOD_CHANNEL_WIDTH);
-        channelDepth = Math.max(0, FLOOD_CHANNEL_DEPTH * falloff * falloff * (1 + noise * FLOOD_CHANNEL_NOISE_STRENGTH));
+        channelDepth = FLOOD_CHANNEL_DEPTH * falloff * falloff; // pure smooth bowl, no noise term
+        tilt = FLOOD_GLOBAL_TILT * progressAlongPolyline(x, y, stream, cumulativeLengths, totalStreamLength);
+        bankNoiseFactor = 1 - falloff;
       }
-      const tilt = hasStream ? FLOOD_GLOBAL_TILT * Math.min(1, x / tiltSpan) : 0;
       floodChannelDepth[idx] = channelDepth;
-      floodSim.terrain[idx] = -tilt - channelDepth + noise * FLOOD_BANK_NOISE_AMPLITUDE;
+      floodSim.terrain[idx] = -tilt - channelDepth + noise * FLOOD_BANK_NOISE_AMPLITUDE * bankNoiseFactor;
       floodSim.blocked[idx] = isPointInObstacle(x, y) ? 1 : 0;
     }
   }
@@ -235,47 +325,58 @@ function getFloodTerrainHeight(col, row) {
   return floodSim.terrain[floodIndex(col, row)];
 }
 
+// The pipe's own angle (degrees, 0 = straight up, see engine.js's
+// setWaterSimStart) -- aimed along the stream's own first segment (its
+// start point to its next waypoint), not guessed from which wall the map
+// happens to spawn on, so the outlet (getWaterStartOutlet, water-depth-
+// render.js, offset `reach` px from the base along this same angle)
+// always lands pointed straight down the channel's own opening instead
+// of potentially drifting onto the dry bank beside it on a sharper turn.
+function getFloodPipeAngle(stream) {
+  if (!stream || stream.length < 2) return 0;
+  const dx = stream[1].x - stream[0].x;
+  const dy = stream[1].y - stream[0].y;
+  return (Math.atan2(dx, -dy) * 180) / Math.PI;
+}
+
 function resetFlood() {
   floodSim = createWaterSim(FLOOD_COLS, FLOOD_ROWS, FLOOD_CELL_SIZE);
   buildFloodTerrain();
+  const stream = getActiveMap().stream;
+  if (stream && stream.length > 0) {
+    setWaterSimStart(floodSim, stream[0].x, stream[0].y, getFloodPipeAngle(stream));
+  }
+  floodStreambedLayerDirty = true; // channel shape just changed (new map/run) -- repaint the cached layer once
 }
 
 function getFloodSourceRate(round) {
   return FLOOD_BASE_SOURCE_RATE * FLOOD_SOURCE_GROWTH_PER_ROUND ** (round - 1);
 }
 
-// The map's own spawn edge (a vertical segment, same shape every map's
-// SPAWN_EDGE already is -- see ARCHERY_SPAWN_EDGE/SAND_CASTLE_SPAWN_EDGE)
-// expressed as source cells along its own column.
-function getFloodSourceCells() {
-  const edge = getActiveMap().spawnEdge;
-  if (!edge) return [];
-  const col = Math.max(0, Math.floor(edge.x1 / FLOOD_CELL_SIZE));
-  const rowStart = Math.floor(Math.min(edge.y1, edge.y2) / FLOOD_CELL_SIZE);
-  const rowEnd = Math.floor(Math.max(edge.y1, edge.y2) / FLOOD_CELL_SIZE);
-  const cells = [];
-  for (let row = rowStart; row <= rowEnd; row += 1) {
-    if (isValidFloodCell(col, row) && !isFloodCellBlocked(col, row)) cells.push({ col, row });
-  }
-  return cells;
-}
+// Direct report: "make the water spawn from a pipe (a start, in the lab)
+// only into the channel." This used to add water across every cell along
+// the map's own spawn edge (a whole vertical line, ~25 source cells wide)
+// -- physically nothing like a real source, and nothing like water-lab's
+// own single pipe outlet either. Replaced with the exact same mechanic
+// the lab uses: floodSim.start (set up in resetFlood(), below) plus
+// engine.js's own pourWaterBrush() at the pipe's actual outlet point
+// (getWaterStartOutlet(), water-depth-render.js) -- one small radius
+// right where the stream's own channel begins, same as a lab map's own
+// faucet pours into its own sculpted channel.
+const FLOOD_PIPE_OUTLET_RADIUS = 10;
 
 // Called once per update() tick (always a fixed 1/60s slice -- see
-// game.js's own loop()). Source cells fill first (addWaterAtCell wakes
-// them for the flow step below), then water-lab's own stepWaterSim()
-// handles every cell's surface-equalizing outflow (8-neighbor diagonal
-// spread, several substeps per call -- see water-lab/engine.js's own
-// header for why). Depth is re-clamped to FLOOD_CELL_MAX afterward -- see
-// that constant's own comment for why Sand Castle keeps a ceiling water-
-// lab's own engine doesn't impose by itself.
+// game.js's own loop()). The pipe pours first (pourWaterBrush wakes
+// whatever cells it touches for the flow step below), then water-lab's
+// own stepWaterSim() handles every cell's surface-equalizing outflow
+// (8-neighbor diagonal spread, several substeps per call -- see water-
+// lab/engine.js's own header for why). Depth is re-clamped to
+// FLOOD_CELL_MAX afterward -- see that constant's own comment for why
+// Sand Castle keeps a ceiling water-lab's own engine doesn't impose by
+// itself.
 function updateFlood(deltaSeconds, round) {
-  const sourceCells = getFloodSourceCells();
-  if (sourceCells.length > 0) {
-    const perCellRate = getFloodSourceRate(round) / sourceCells.length;
-    sourceCells.forEach(({ col, row }) => {
-      addWaterAtCell(floodSim, col, row, perCellRate * deltaSeconds);
-    });
-  }
+  const outlet = getWaterStartOutlet(floodSim);
+  if (outlet) pourWaterBrush(floodSim, outlet.x, outlet.y, FLOOD_PIPE_OUTLET_RADIUS, getFloodSourceRate(round), deltaSeconds);
 
   stepWaterSim(floodSim, deltaSeconds, WATER_FLOW_RATE_DEFAULT);
 
@@ -374,132 +475,123 @@ function getFloodGoalDamage(deltaSeconds) {
 // FLOOD_CHANNEL_DEPTH -- so the carved channel reads as a visible dry
 // streambed groove in the sand even before any water has reached a given
 // stretch of it, not just wherever water currently happens to sit.
+//
+// Direct report: "everything is so blocky in the levels... we want the
+// water to flow like water." This used to paint one overlapping circle
+// per CELL (same per-cell-circle technique water-lab's own pool rendering
+// moved away from a while ago, see paintWaterDepthLayer's own history) --
+// floodChannelDepth is a smooth, continuously-varying field exactly like
+// floodSim.depth is, so it gets the same fix: bilinearly sampled at every
+// output PIXEL instead of bucketed per cell. Cached on its own offscreen
+// layer and only repainted when the channel shape itself changes
+// (floodStreambedLayerDirty, set in resetFlood()) rather than every frame
+// -- unlike the water layer, this field never changes once a map loads.
+let floodStreambedLayer = null;
+let floodStreambedLayerCtx = null;
+let floodStreambedLayerDirty = true;
+
+function sampleFloodChannelDepth(col, row) {
+  if (!isValidFloodCell(col, row)) return 0;
+  return floodChannelDepth[floodIndex(col, row)];
+}
+
 function renderFloodStreambed(ctx) {
-  for (let row = 0; row < FLOOD_ROWS; row += 1) {
-    for (let col = 0; col < FLOOD_COLS; col += 1) {
-      const depth = floodChannelDepth[floodIndex(col, row)];
-      if (depth <= 1) continue;
-      const { x, y } = floodCellCenter(col, row);
-      const alpha = Math.min(0.3, (depth / FLOOD_CHANNEL_DEPTH) * 0.3);
-      ctx.fillStyle = `rgba(90, 70, 40, ${alpha})`;
-      ctx.beginPath();
-      ctx.arc(x, y, FLOOD_CELL_SIZE * 0.68, 0, Math.PI * 2);
-      ctx.fill();
-    }
+  if (!floodStreambedLayer) {
+    floodStreambedLayer = document.createElement('canvas');
+    floodStreambedLayer.width = FLOOD_COLS * FLOOD_CELL_SIZE;
+    floodStreambedLayer.height = FLOOD_ROWS * FLOOD_CELL_SIZE;
+    floodStreambedLayerCtx = floodStreambedLayer.getContext('2d');
   }
+  if (floodStreambedLayerDirty) {
+    const { width, height } = floodStreambedLayer;
+    const imageData = floodStreambedLayerCtx.createImageData(width, height);
+    const { data } = imageData;
+    for (let py = 0; py < height; py += 1) {
+      const fRow = py / FLOOD_CELL_SIZE - 0.5;
+      const row0 = Math.floor(fRow);
+      const rowT = fRow - row0;
+      for (let px = 0; px < width; px += 1) {
+        const fCol = px / FLOOD_CELL_SIZE - 0.5;
+        const col0 = Math.floor(fCol);
+        const colT = fCol - col0;
+        const idx = (py * width + px) * 4;
+        const d00 = sampleFloodChannelDepth(col0, row0);
+        const d10 = sampleFloodChannelDepth(col0 + 1, row0);
+        const d01 = sampleFloodChannelDepth(col0, row0 + 1);
+        const d11 = sampleFloodChannelDepth(col0 + 1, row0 + 1);
+        if (d00 <= 1 && d10 <= 1 && d01 <= 1 && d11 <= 1) {
+          data[idx + 3] = 0;
+          continue;
+        }
+        const depth = lerp(lerp(d00, d10, colT), lerp(d01, d11, colT), rowT);
+        data[idx] = 90;
+        data[idx + 1] = 70;
+        data[idx + 2] = 40;
+        data[idx + 3] = Math.round(Math.max(0, Math.min(0.3, (depth / FLOOD_CHANNEL_DEPTH) * 0.3)) * 255);
+      }
+    }
+    floodStreambedLayerCtx.putImageData(imageData, 0, 0);
+    floodStreambedLayerDirty = false;
+  }
+  ctx.drawImage(floodStreambedLayer, 0, 0);
 }
 
-// Depth tiers, shallowest to deepest -- each tier's own color, reached
-// once a cell's fill fraction clears `min`. Direct follow-up request
-// ("make waves look like these" [reference photo: aerial tropical surf --
-// bright turquoise shallows fading to a darker teal deep water, breaking
-// in lacy white foam]) retuned these from the previous muted ocean-blue
-// palette to a turquoise one to match.
-const FLOOD_DEPTH_TIERS = [
-  { min: 0, color: '120, 211, 197' },
-  { min: 0.25, color: '72, 182, 184' },
-  { min: 0.55, color: '38, 139, 158' },
-  { min: 0.8, color: '18, 92, 120' },
-];
-
-// Deterministic per-call hash -> [0, 1), seeded by 3 small integers (a
-// leading-edge cell's own index in this frame's list, which fleck of that
-// cell this is, and a salt to decorrelate angle/distance/radius draws
-// that would otherwise all land on the same value for the same (i, s)).
-// Stable frame to frame for the same inputs (no Math.random) -- the lacy
-// foam scatter below only moves because `shimmer` nudges the angle, not
-// because it's re-randomized every frame, so it doesn't flicker.
-function floodFoamHash(i, s, salt) {
-  let h = (i * 374761393 + s * 668265263 + salt * 2246822519) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h = (h ^ (h >>> 16)) >>> 0;
-  return h / 4294967296;
-}
-
-// How many small foam flecks get scattered around each leading-edge cell
-// (see renderFlood's own lacy-scatter pass) -- the reference photo's foam
-// reads as a web of thin swirling tendrils, not a clean band, so this
-// layer exists purely to break the main foam blob's own clean circular
-// edge up into something irregular.
-const FLOOD_FOAM_FLECKS_PER_CELL = 4;
-
-// The 8 directions a leading-edge cell's own "am I bordering a much drier
-// neighbor" check below scans -- matches water-lab/engine.js's own
-// WATER_NEIGHBOR_OFFSETS (diagonals included) so the foam line traces the
-// flood's real spread shape, not just its 4-neighbor silhouette.
-const FLOOD_RENDER_NEIGHBOR_OFFSETS = [
-  { dc: -1, dr: 0 },
-  { dc: 1, dr: 0 },
-  { dc: 0, dr: -1 },
-  { dc: 0, dr: 1 },
-  { dc: -1, dr: -1 },
-  { dc: 1, dr: -1 },
-  { dc: -1, dr: 1 },
-  { dc: 1, dr: 1 },
-];
-
-// Direct report, comparing this to water-lab's own (since-fixed) render:
-// "the water doesn't behave like the water lab." This used to bucket
-// cells into FLOOD_DEPTH_TIERS (4 discrete bands) and batch each band's
-// circles into one Path2D fill -- exactly the technique water-lab/
-// render.js's own drawWaterDepth had before its "why is the water
-// round?? ... looks horrible" bullseye-ring fix (see that file's own
-// history): a radially-symmetric pool buckets into a visible target
-// pattern, and with only 4 bands here (vs water-lab's old 16) the
-// stepping was even coarser. Ported the same fix: depth is bilinearly
-// interpolated at every output PIXEL instead of bucketed per cell, giving
-// a continuous (unbanded) color/alpha gradient across FLOOD_DEPTH_TIERS'
-// own color stops.
+// Direct report, comparing this to water-lab's own look: "that's not the
+// same engine... I want literally the same code, modularized, that we
+// used in the lab." This used to have its own separate 4-stop turquoise
+// palette (FLOOD_DEPTH_TIERS) and its own bilinear-sampling loop, written
+// independently of water-lab/render.js's version -- same SIMULATION
+// underneath the whole time (floodSim is a real water-lab createWaterSim()
+// object), but a visibly different paint job on top of it, which is
+// exactly what read as "not the same engine" no matter how correct the
+// physics underneath actually was. Now paints through water-depth-
+// render.js's paintWaterDepthLayer() directly -- the SAME color ramp/
+// alpha code the lab's own pages draw with, not a lookalike reimplementing
+// the same idea.
 //
-// Built on an offscreen layer (floodWaterLayer below), composited onto
-// the main canvas with ONE ctx.drawImage, rather than water-lab's own
+// Still built on an offscreen layer (floodWaterLayer below), composited
+// onto the main canvas with ONE ctx.drawImage, rather than water-lab's own
 // technique of writing straight into the main canvas' ImageData: this
-// game's background under the water (sand, driftwood, map decor) isn't
-// a simple formula the way water-lab's flat elevation palette is, so
-// there's no way to recompute what's already there to blend into without
-// reading it back -- and reading the canvas back is exactly what water-
-// lab's OWN tainted-canvas SecurityError report was about (any same-
-// origin image drawn via file:// can mark a canvas as unreadable
-// forever). drawImage only ever WRITES to the main canvas, which is
-// always allowed regardless of taint, so this is immune to that failure
-// mode even if something elsewhere in the game ever trips it.
+// game's background under the water (sand, driftwood, map decor) isn't a
+// simple formula the way water-lab's flat elevation palette is, so there's
+// no way to recompute what's already there to blend into without reading
+// it back -- and reading the canvas back is exactly what water-lab's OWN
+// tainted-canvas SecurityError report was about (any same-origin image
+// drawn via file:// can mark a canvas as unreadable forever). drawImage
+// only ever WRITES to the main canvas, which is always allowed regardless
+// of taint, so this is immune to that failure mode even if something
+// elsewhere in the game ever trips it.
 //
-// Leading-edge foam detection (a wet cell bordering a much drier one)
-// stays cell-based, in its own loop now instead of piggybacked on the
-// old per-tier loop -- unchanged logic, just no longer needs "only the
-// deepest tier" bookkeeping since there's only one pass over the grid.
-// The foam itself keeps drawing straight onto the main canvas via Path2D,
-// same as before; it was never part of the banding problem.
+// FLOOD_MAX_DISPLAY_DEPTH is the one Sand-Castle-specific knob left here --
+// a pure cosmetic calibration (see water-depth-render.js's own
+// waterDepthColor comment), picked so a puddle around FLOOD_GOAL_DAMAGE_
+// THRESHOLD (25, where the castle starts actually taking damage) reads as
+// meaningfully darker than a shallow one, not a hard physics parameter.
+const FLOOD_MAX_DISPLAY_DEPTH = 40;
+
 let floodWaterLayer = null;
 let floodWaterLayerCtx = null;
 
-function floodWaterColorForFill(fill, shimmer) {
-  const t = Math.max(0, Math.min(1, fill));
-  let i = 0;
-  while (i < FLOOD_DEPTH_TIERS.length - 1 && t >= FLOOD_DEPTH_TIERS[i + 1].min) i += 1;
-  const a = FLOOD_DEPTH_TIERS[i];
-  const b = FLOOD_DEPTH_TIERS[Math.min(i + 1, FLOOD_DEPTH_TIERS.length - 1)];
-  const localT = a === b ? 1 : Math.max(0, Math.min(1, (t - a.min) / (b.min - a.min)));
-  const colorA = a.color.split(',').map(Number);
-  const colorB = b.color.split(',').map(Number);
-  const r = Math.round(lerp(colorA[0], colorB[0], localT));
-  const g = Math.round(lerp(colorA[1], colorB[1], localT));
-  const bch = Math.round(lerp(colorA[2], colorB[2], localT));
-  const alpha = Math.max(0.15, Math.min(0.95, 0.5 + t * 0.45 + shimmer)); // continuous version of the old 0.5 + tierIndex*0.16 steps
-  return [r, g, bch, alpha];
-}
-
-function sampleFloodDepth(col, row) {
-  if (!isValidFloodCell(col, row)) return 0;
-  return floodSim.depth[floodIndex(col, row)];
-}
+// Direct report: "not sure why everything is so blocky... we want the
+// water to flow like... well... water." The per-cell circle stamping
+// (old renderFloodStreambed/foam system, removed above) was the main
+// culprit, but FLOOD_CELL_SIZE (20px) is still far coarser than water-
+// lab's own default (6px -- see water-lab/sim.js), so a diagonal channel
+// edge still traces a visible staircase one grid step at a time no
+// matter how smoothly the colors in between are interpolated. Shrinking
+// the grid to match would also shrink the pipe sprite (its size is tied
+// to sim.cellSize, water-depth-render.js's own getWaterPipeGeometry) and
+// slow down how fast water reaches the castle (confirmed by a direct
+// before/after sim test) -- a cell-size change ripples into balance and
+// art, not just smoothness. A cheap blur on just these two composited
+// layers softens that staircase into a soft gradient instead, at zero
+// simulation cost and with nothing else to retune.
+const FLOOD_RENDER_BLUR = '3px';
 
 function renderFlood(ctx) {
   ctx.save();
+  ctx.filter = `blur(${FLOOD_RENDER_BLUR})`;
   renderFloodStreambed(ctx);
-
-  const shimmer = Math.sin(animationTime * 1.6) * 0.07;
-  const { depth } = floodSim;
 
   if (!floodWaterLayer) {
     floodWaterLayer = document.createElement('canvas');
@@ -509,88 +601,11 @@ function renderFlood(ctx) {
   }
   const { width, height } = floodWaterLayer;
   const imageData = floodWaterLayerCtx.createImageData(width, height);
-  const { data } = imageData;
-
-  for (let py = 0; py < height; py += 1) {
-    const fRow = py / FLOOD_CELL_SIZE - 0.5; // pixel center in cell-space, offset so cell centers land on integers
-    const row0 = Math.floor(fRow);
-    const rowT = fRow - row0;
-    for (let px = 0; px < width; px += 1) {
-      const fCol = px / FLOOD_CELL_SIZE - 0.5;
-      const col0 = Math.floor(fCol);
-      const colT = fCol - col0;
-
-      const d00 = sampleFloodDepth(col0, row0);
-      const d10 = sampleFloodDepth(col0 + 1, row0);
-      const d01 = sampleFloodDepth(col0, row0 + 1);
-      const d11 = sampleFloodDepth(col0 + 1, row0 + 1);
-      if (d00 <= 1 && d10 <= 1 && d01 <= 1 && d11 <= 1) continue; // all 4 corners dry -- any point between them must be too
-      const level = lerp(lerp(d00, d10, colT), lerp(d01, d11, colT), rowT);
-      if (level <= 1) continue;
-
-      const [r, g, b, alpha] = floodWaterColorForFill(level / FLOOD_CELL_MAX, shimmer);
-      const idx = (py * width + px) * 4;
-      data[idx] = r;
-      data[idx + 1] = g;
-      data[idx + 2] = b;
-      data[idx + 3] = Math.round(alpha * 255);
-    }
-  }
+  paintWaterDepthLayer(imageData, floodSim, FLOOD_MAX_DISPLAY_DEPTH);
   floodWaterLayerCtx.putImageData(imageData, 0, 0);
   ctx.drawImage(floodWaterLayer, 0, 0);
 
-  const leadingEdgeCells = [];
-  for (let row = 0; row < FLOOD_ROWS; row += 1) {
-    for (let col = 0; col < FLOOD_COLS; col += 1) {
-      const level = depth[floodIndex(col, row)];
-      if (level <= 1) continue;
-      for (let i = 0; i < FLOOD_RENDER_NEIGHBOR_OFFSETS.length; i += 1) {
-        const nCol = col + FLOOD_RENDER_NEIGHBOR_OFFSETS[i].dc;
-        const nRow = row + FLOOD_RENDER_NEIGHBOR_OFFSETS[i].dr;
-        if (!isValidFloodCell(nCol, nRow)) continue;
-        if (level - depth[floodIndex(nCol, nRow)] > FLOOD_CELL_MAX * 0.12) {
-          const { x, y } = floodCellCenter(col, row);
-          leadingEdgeCells.push({ x, y });
-          break;
-        }
-      }
-    }
-  }
-
-  if (leadingEdgeCells.length) {
-    // Core foam band -- same single-path-per-layer treatment as the depth
-    // tiers above, just tighter than before so the lacy scatter layer
-    // below reads as texture on top of it rather than getting swallowed.
-    ctx.beginPath();
-    leadingEdgeCells.forEach(({ x, y }) => {
-      ctx.moveTo(x + FLOOD_CELL_SIZE * 0.3, y);
-      ctx.arc(x, y, FLOOD_CELL_SIZE * 0.3, 0, Math.PI * 2);
-    });
-    const foamAlpha = Math.max(0.35, Math.min(0.8, 0.6 + shimmer * 1.5));
-    ctx.fillStyle = `rgba(255, 255, 255, ${foamAlpha})`;
-    ctx.fill();
-
-    // Lacy scatter -- a handful of small, irregularly placed/sized blobs
-    // fanned out around each leading-edge cell, breaking its own clean
-    // circular edge into something closer to the reference photo's web of
-    // thin swirling foam tendrils. `shimmer` rotates the whole scatter
-    // slowly so it reads as drifting, not static dots.
-    ctx.beginPath();
-    leadingEdgeCells.forEach(({ x, y }, i) => {
-      for (let s = 0; s < FLOOD_FOAM_FLECKS_PER_CELL; s += 1) {
-        const angle = floodFoamHash(i, s, 1) * Math.PI * 2 + shimmer * 2;
-        const dist = (0.35 + floodFoamHash(i, s, 2) * 0.95) * FLOOD_CELL_SIZE;
-        const flRadius = (0.1 + floodFoamHash(i, s, 3) * 0.22) * FLOOD_CELL_SIZE;
-        const fx = x + Math.cos(angle) * dist;
-        const fy = y + Math.sin(angle) * dist;
-        ctx.moveTo(fx + flRadius, fy);
-        ctx.arc(fx, fy, flRadius, 0, Math.PI * 2);
-      }
-    });
-    const laceAlpha = Math.max(0.2, Math.min(0.55, 0.38 + shimmer));
-    ctx.fillStyle = `rgba(255, 255, 255, ${laceAlpha})`;
-    ctx.fill();
-  }
-
+  ctx.filter = 'none';
+  drawWaterStart(ctx, floodSim);
   ctx.restore();
 }

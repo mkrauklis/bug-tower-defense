@@ -32,16 +32,9 @@ const WATER_TOPO_SEABED_DEEP_COLOR = [55, 58, 62];        // deepest seafloor --
 const WATER_TOPO_LAND_VISUAL_MAX_HEIGHT = 55;
 const WATER_TOPO_SEABED_VISUAL_MAX_DEPTH = 55;
 
-const WATER_SHALLOW_COLOR = [137, 207, 230]; // light blue -- direct request's "shallow water is lighter blue"
-const WATER_DEEP_COLOR = [8, 34, 74];        // dark navy -- "deep water is dark blue"
-
-function lerpColor(colorA, colorB, t) {
-  return [
-    Math.round(lerp(colorA[0], colorB[0], t)),
-    Math.round(lerp(colorA[1], colorB[1], t)),
-    Math.round(lerp(colorA[2], colorB[2], t)),
-  ];
-}
+// WATER_SHALLOW_COLOR/WATER_DEEP_COLOR/lerpColor now live in water-depth-
+// render.js (loaded before this file) -- see this file's own drawWaterScene
+// comment for why.
 
 // Converts one terrain height into its elevation color -- a FIXED mapping
 // (always against the engine's own absolute WATER_TOPO_MIN_HEIGHT/
@@ -128,21 +121,16 @@ function drawWaterTopology(ctx, sim) {
 // neighbor fades smoothly across the cell instead of stopping dead at
 // the cell boundary -- the final shape follows the sim's own actual
 // depth field, not an idealized circle drawn on top of it.
-const WATER_EDGE_FADE_DEPTH = WATER_MIN_DEPTH * 2.5; // alpha ramps 0..1 below this -- same anti-flicker margin as before
-
-function waterDepthColor(depth, maxDisplayDepth) {
-  const t = Math.max(0, Math.min(1, depth / maxDisplayDepth));
-  const [r, g, b] = lerpColor(WATER_SHALLOW_COLOR, WATER_DEEP_COLOR, t);
-  const edgeRamp = Math.min(1, depth / WATER_EDGE_FADE_DEPTH); // 0 at the dry edge, 1 a little past it
-  const alpha = edgeRamp * lerp(0.5, 0.97, t);
-  return [r, g, b, alpha];
-}
-
-function sampleDepth(sim, col, row) {
-  if (col < 0 || col >= sim.cols || row < 0 || row >= sim.rows) return 0; // off the grid reads as dry, same as a shore
-  return sim.depth[row * sim.cols + col];
-}
-
+//
+// waterDepthColor/sampleWaterDepth/WATER_EDGE_FADE_DEPTH (and WATER_SHALLOW_
+// COLOR/WATER_DEEP_COLOR/lerpColor above) now live in water-depth-
+// render.js instead of here -- extracted so the real game's flood.js can
+// share this exact color/sampling code instead of its own separate
+// implementation (direct report: "that's not the same engine... I want
+// literally the same code, modularized"). This file still uses them
+// (sim.html/editor.html load water-depth-render.js first), just no
+// longer owns them.
+//
 // Direct report: "Uncaught SecurityError: Failed to execute
 // 'getImageData' ... The canvas has been tainted by cross-origin data."
 // Root cause: this file's own WATER_PIPE_SPRITE (drawWaterStart, below)
@@ -188,10 +176,10 @@ function drawWaterScene(ctx, sim, maxDisplayDepth) {
       const fCol = px / sim.cellSize - 0.5;
       const col0 = Math.floor(fCol);
       const colT = fCol - col0;
-      const d00 = sampleDepth(sim, col0, row0);
-      const d10 = sampleDepth(sim, col0 + 1, row0);
-      const d01 = sampleDepth(sim, col0, row0 + 1);
-      const d11 = sampleDepth(sim, col0 + 1, row0 + 1);
+      const d00 = sampleWaterDepth(sim, col0, row0);
+      const d10 = sampleWaterDepth(sim, col0 + 1, row0);
+      const d01 = sampleWaterDepth(sim, col0, row0 + 1);
+      const d11 = sampleWaterDepth(sim, col0 + 1, row0 + 1);
       // All 4 corners already below the dry threshold -- any point interpolated
       // between them must be too, so skip the lerp math entirely. Cheap and
       // exact (not an approximation): this is almost always true across a
@@ -354,14 +342,16 @@ function drawSandCastle(ctx, x, y, size, time = 0) {
 // lab only, not a balance number.
 const WATER_END_DANGER_VISUAL_SCALE = 5;
 
-// Direct request: "make it a pipe coming up out of the ground. Use the
-// pipe sprites I gave you." -- raw_assets/pipes.png, cropped/pixelated
-// (not redrawn from a description) into sprites/terrain/pipe.png via
-// scripts/pixelate.py. Loaded the same lightweight, async, no-fallback-
-// needed way js/sprites.js loads its own sprites, just scoped locally to
-// this file since water-lab is deliberately kept free of js/*.js globals.
-const WATER_PIPE_SPRITE = new Image();
-WATER_PIPE_SPRITE.src = '../sprites/terrain/pipe.png'; // water-lab/*.html live one level below the repo-root sprites/ folder
+// WATER_PIPE_SPRITE/getWaterPipeGeometry/getWaterStartOutlet/
+// drawWaterStart now live in water-depth-render.js (loaded before this
+// file) -- moved there so the real game's flood.js can share the exact
+// same pipe mechanic/sprite instead of inventing its own (direct report:
+// "I want literally the same code, modularized... applied to the game
+// levels"). This file just sets the sprite's own SRC, since that's the
+// one thing that has to differ per host page (water-lab/*.html live one
+// level below the repo-root sprites/ folder; the real game's index.html
+// does not).
+WATER_PIPE_SPRITE.src = '../sprites/terrain/pipe.png';
 
 // Direct report (repeated, across the old "post" sprite AND this one):
 // "the water isn't coming out of the end of the pipe." Root cause this
@@ -372,70 +362,10 @@ WATER_PIPE_SPRITE.src = '../sprites/terrain/pipe.png'; // water-lab/*.html live 
 // most needs to stay crisp so the outlet actually reads as a pipe
 // opening, not a smudge. Drawn at full opacity now, no fade.
 
-// Start marker: just the pipe sprite, anchored by its own bottom-center
-// so it reads as sticking up out of the ground. Direct report (twice
-// over): the very first version was a thick line the whole way to the
-// nearest map edge with flange/outlet circles at each end, which "looks
-// super weird"; a follow-up still routed a thin version of that same
-// line to the wall, and the next direct report was "what is the line
-// going to the side for? I just want the pipe." So: no line at all now
-// -- sim.start.wallX/wallY (see engine.js's nearestWallPoint) stays in
-// the DATA model (still genuinely "piped in from the nearest edge" for
-// anything that wants that later), it's just not drawn. A dark buried-
-// shadow ellipse under the sprite's base, with the sprite's own bottom
-// few pixels drawn slightly INSIDE that shadow rather than sitting flush
-// on top of it, is what actually sells "emerging from a hole in the
-// ground" instead of "a sticker pasted onto the terrain".
-// Shared geometry between drawWaterStart and getWaterStartOutlet below --
-// kept in one place so the two can never drift apart.
-function getWaterPipeGeometry(sim) {
-  const pipeHeight = Math.max(18, sim.cellSize * 5);
-  const pipeWidth = pipeHeight * (WATER_PIPE_SPRITE.naturalWidth / WATER_PIPE_SPRITE.naturalHeight || 0.75);
-  const embed = pipeHeight * 0.12;
-  return { pipeHeight, pipeWidth, embed };
-}
-
-// Direct report: "the water needs to come out of the end of the pipe."
-// Before the pipe could be rotated, pouring from its base (sim.start.x/y)
-// was close enough to "out of the pipe" to not matter; now that angle can
-// point it sideways, the base and the actual sprite opening can be most
-// of the pipe's own length apart. Rotates the same local "straight up
-// from the base, pipeHeight - embed tall" vector drawWaterStart itself
-// draws the sprite at, by the same angle, around the same base point --
-// so this always matches wherever the sprite is actually drawn, whatever
-// angle it's at.
-function getWaterStartOutlet(sim) {
-  if (!sim.start) return null;
-  const { x, y, angle } = sim.start;
-  const { pipeHeight, embed } = getWaterPipeGeometry(sim);
-  const reach = pipeHeight - embed;
-  const rad = ((angle || 0) * Math.PI) / 180;
-  return { x: x + reach * Math.sin(rad), y: y - reach * Math.cos(rad) };
-}
-
-// Direct request: "can we turn the start pipe? Have the ability to
-// rotate it so it can be oriented in a direction?" -- sim.start.angle
-// (degrees, 0 = straight up, see engine.js's setWaterSimStart) is applied
-// around the pipe's own base point (x, y), so it swivels in place like a
-// hinge rather than orbiting somewhere else on the map.
-// Direct report: "we don't need a hole under the pipe" -- the buried-
-// shadow ellipse previously drawn here read as a dark pit/crater next to
-// the pipe rather than a shadow, especially once the ground palette got
-// lighter overall; dropped entirely.
-function drawWaterStart(ctx, sim) {
-  if (!sim.start) return;
-  const { x, y } = sim.start;
-  const angle = ((sim.start.angle || 0) * Math.PI) / 180;
-  const { pipeHeight, pipeWidth, embed } = getWaterPipeGeometry(sim);
-  ctx.save();
-  if (WATER_PIPE_SPRITE.complete && WATER_PIPE_SPRITE.naturalWidth > 0) {
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    ctx.translate(-x, -y);
-    ctx.drawImage(WATER_PIPE_SPRITE, x - pipeWidth / 2, y - pipeHeight + embed, pipeWidth, pipeHeight);
-  }
-  ctx.restore();
-}
+// getWaterPipeGeometry/getWaterStartOutlet/drawWaterStart (the pipe's own
+// "no line to the wall, just the sprite sticking up, rotated by sim.start.
+// angle" rendering, and its outlet-point math) now live in water-depth-
+// render.js too -- see this file's own WATER_PIPE_SPRITE comment above.
 
 // End marker: the castle (drawSandCastle above) plus its damage radius,
 // drawn more intensely red the more damage it's currently taking (per
