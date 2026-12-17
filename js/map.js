@@ -799,6 +799,87 @@ const SAND_CASTLE_DECOR = {
 };
 
 // ---------------------------------------------------------------------------
+// Serpentine Cove -- direct request: "create a new map with these water
+// physics, part of the real game." Reuses Sand Castle's entire flood
+// mechanic, rendering theme, and decor system as-is (buildFloodTerrain()
+// in flood.js already carves its channel from whatever `stream` polyline
+// the ACTIVE map provides, and renderSandCastleDecor() already draws
+// purely from a map's own `decor` object -- neither one is Sand-Castle-
+// specific despite the name). What's actually new is the one thing that
+// changes how the water itself plays: a long, switchbacked stream instead
+// of one gentle lengthwise meander, so the flood has to fill each hairpin
+// bend before it crests into the next one, rather than spreading along a
+// single straight-ish lane -- the same kind of winding shape water-lab's
+// own river/canyon presets explore, now actually in a playable level.
+// ---------------------------------------------------------------------------
+
+const SERPENTINE_COVE_GOAL = { x: 860, y: 480, size: 60, radius: 70 };
+
+const SERPENTINE_COVE_SPAWN_EDGE = { x1: -10, y1: 60, x2: -10, y2: 580 };
+
+// 4 hairpin bends top-to-bottom-to-top-to-bottom before reaching the
+// castle, instead of Sand Castle's single shallow wave -- each bend's
+// inside corner is where water pools deepest while the outer bank stays
+// dry, the one dynamic a single-meander stream never shows off.
+const SERPENTINE_COVE_STREAM = [
+  { x: 0, y: 320 },
+  { x: 150, y: 150 },
+  { x: 300, y: 170 },
+  { x: 360, y: 470 },
+  { x: 520, y: 460 },
+  { x: 580, y: 160 },
+  { x: 740, y: 150 },
+  { x: 800, y: 420 },
+  { x: SERPENTINE_COVE_GOAL.x, y: SERPENTINE_COVE_GOAL.y },
+];
+
+// Driftwood parked on each hairpin's outer bank (clear of the channel
+// itself), same capsule shape/role as SAND_CASTLE_DRIFTWOOD.
+const SERPENTINE_COVE_DRIFTWOOD = [
+  { x1: 250, y1: 55, x2: 310, y2: 65, radius: 13 },
+  { x1: 420, y1: 565, x2: 480, y2: 580, radius: 13 },
+  { x1: 645, y1: 55, x2: 705, y2: 45, radius: 12 },
+  { x1: 885, y1: 580, x2: 935, y2: 565, radius: 12 },
+];
+
+// Same deterministic scatter as Sand Castle's own starfish/ripples, just
+// different seed triples so the two maps don't look like carbon copies.
+const SERPENTINE_COVE_STARFISH = buildSandCastleScatter(14, 33.71, 59.13, 21.37).map((point) => {
+  const colorIndex = Math.floor(point.pick * 97) % SAND_CASTLE_STARFISH_COLORS.length;
+  return {
+    x: point.x,
+    y: point.y,
+    size: 8 + point.pick * 7,
+    color: SAND_CASTLE_STARFISH_COLORS[colorIndex],
+    spriteKey: SAND_CASTLE_STARFISH_SPRITE_KEYS[colorIndex],
+    rotation: point.pick * Math.PI * 2,
+  };
+});
+
+const SERPENTINE_COVE_RIPPLES = buildSandCastleScatter(60, 17.91, 44.27, 8.53).map((point) => ({
+  x: point.x,
+  y: point.y,
+  width: 30 + point.pick * 50,
+}));
+
+const SERPENTINE_COVE_LOOT = [
+  { x: 770, y: 510, kind: 'bracelet', color: '#ffd54f' },
+  { x: 940, y: 505, kind: 'shell', color: '#f3b2c0' },
+  { x: 800, y: 420, kind: 'bottlecap', color: '#8bd8d0' },
+  { x: 930, y: 430, kind: 'bracelet', color: '#c9a227' },
+  { x: 740, y: 460, kind: 'shell', color: '#f7e6c4' },
+  { x: 970, y: 460, kind: 'bottlecap', color: '#e67e52' },
+];
+
+const SERPENTINE_COVE_DECOR = {
+  goal: SERPENTINE_COVE_GOAL,
+  driftwood: SERPENTINE_COVE_DRIFTWOOD,
+  starfish: SERPENTINE_COVE_STARFISH,
+  ripples: SERPENTINE_COVE_RIPPLES,
+  loot: SERPENTINE_COVE_LOOT,
+};
+
+// ---------------------------------------------------------------------------
 // Terrain theme registry — each theme owns a background color plus a decor
 // renderer taking that map's own `decor` object. renderMap()/
 // renderMapPreview() below both dispatch through this rather than
@@ -877,6 +958,26 @@ const MAP_TYPES = {
     spawnEdge: SAND_CASTLE_SPAWN_EDGE,
     stream: SAND_CASTLE_STREAM,
   },
+  serpentineCove: {
+    id: 'serpentineCove',
+    name: 'Serpentine Cove',
+    builtin: true,
+    // Same unused-placeholder convention as sandCastle's own `paths` --
+    // MAP_OPEN_FIELD means this is never actually stroked/walked.
+    paths: [[
+      { x: SERPENTINE_COVE_SPAWN_EDGE.x1, y: (SERPENTINE_COVE_SPAWN_EDGE.y1 + SERPENTINE_COVE_SPAWN_EDGE.y2) / 2 },
+      { x: SERPENTINE_COVE_GOAL.x, y: SERPENTINE_COVE_GOAL.y },
+    ]],
+    pathWidth: 56,
+    pathColors: { outline: '#9a7a4a', fill: '#d9c192' },
+    terrain: 'sandCastle',
+    decor: SERPENTINE_COVE_DECOR,
+    openField: true,
+    goal: SERPENTINE_COVE_GOAL,
+    obstacles: SERPENTINE_COVE_DRIFTWOOD,
+    spawnEdge: SERPENTINE_COVE_SPAWN_EDGE,
+    stream: SERPENTINE_COVE_STREAM,
+  },
   archeryRange: {
     id: 'archeryRange',
     name: 'Archery Range',
@@ -896,10 +997,12 @@ const MAP_TYPES = {
   },
 };
 
-// Only one entry -- Sand Castle is the only map a normal run can be played
-// on now (see getMapsInOrder(), game.js). Archery Range stays out of this,
-// same as it always was, reached only through its own Town-hub building.
-const MAP_TYPE_ORDER = ['sandCastle'];
+// Direct request: "create a new map with these water physics, part of the
+// real game" added Serpentine Cove as a second entry here -- both now show
+// up on the map-select screen (listAllMaps(), game.js). Archery Range stays
+// out of this, same as it always was, reached only through its own
+// Town-hub building.
+const MAP_TYPE_ORDER = ['sandCastle', 'serpentineCove'];
 
 // ---------------------------------------------------------------------------
 // Active-map state. MAP_PATHS/MAP_PATH_WIDTH are what every other file

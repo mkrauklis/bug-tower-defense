@@ -5501,7 +5501,7 @@ function getTooltipLines(region) {
 
   // The title screen's own 3 buttons (direct request: "get rid of the
   // bug tower defense main menu" -- these used to be Town-hub buildings).
-  if (region.id === 'start:play') return ['Defend the Sand Castle on Medium.'];
+  if (region.id === 'start:play') return ['Choose a map, then play on Medium.'];
   if (region.id === 'start:archery') return ['Play Sandbox on the Sand Castle map.', 'Unlimited Shells, no health loss.'];
   if (region.id === 'eventselect:hollow') return ['A single run to round 50 — The Hollow Crow awaits.'];
   if (region.id === 'eventselect:blizzard') return ['A single run to round 50 — the Woolly Mammoth awaits.'];
@@ -5659,11 +5659,14 @@ function activateRegion(region) {
   if (region.id === 'start:play') {
     // The title screen's own primary Play button (direct follow-up: "get
     // rid of the bug tower defense main menu" -- this used to be the Town
-    // hub's signpost). Single-map pivot: Sand Castle is the only real map
-    // a normal run can be played on (see MAP_TYPE_ORDER, map.js), so this
-    // launches straight into a run rather than opening any kind of picker.
-    selectedMap = MAP_TYPES.sandCastle;
-    startGame('medium');
+    // hub's signpost). Single-map pivot (now reverted): while Sand Castle
+    // was the only real map in MAP_TYPE_ORDER, this launched straight into
+    // a run rather than opening any kind of picker. Direct request
+    // ("create a new map... part of the real game") added Serpentine Cove
+    // as a second entry, so Play now opens the map-select carousel
+    // (already fully wired, just unused since the pivot above) instead of
+    // hardcoding Sand Castle.
+    gameState = 'mapSelect';
     return;
   }
 
