@@ -951,11 +951,46 @@ function spawnDrainShot(fromX, fromY, toX, toY) {
   drainShots.push({ fromX, fromY, toX, toY, remaining: DRAIN_SHOT_DURATION });
 }
 
+// Direct report (reference clip attached): a turret shot "destroys the
+// water into steam" on impact -- "not sure why you keep making bubbles,
+// gross, bubbles are the worst." renderDrainShots' own single solid
+// light-blue circle (below) read as exactly that. The travel itself is
+// now a thin fading streak (no round "bubble" silhouette at all), and
+// landing spawns one of these: a handful of small pale puffs that drift
+// outward from the impact point and fade out, like a splash of steam
+// rather than a droplet. Positions/sizes are picked once at spawn, not
+// re-randomized per frame, so a given puff doesn't crawl/flicker.
+const STEAM_PUFF_DURATION = 0.4;
+const STEAM_PUFF_PARTICLE_COUNT = 6;
+let steamPuffs = [];
+
+function spawnSteamPuff(x, y) {
+  const particles = [];
+  for (let i = 0; i < STEAM_PUFF_PARTICLE_COUNT; i += 1) {
+    const angle = (Math.PI * 2 * i) / STEAM_PUFF_PARTICLE_COUNT + (Math.random() - 0.5) * 0.6;
+    particles.push({
+      angle,
+      travel: 6 + Math.random() * 10,
+      size: 2.5 + Math.random() * 2.5,
+    });
+  }
+  steamPuffs.push({ x, y, particles, remaining: STEAM_PUFF_DURATION });
+}
+
 function updateDrainShots(deltaSeconds) {
   drainShots.forEach((shot) => {
     shot.remaining -= deltaSeconds;
+    if (shot.remaining <= 0 && !shot.landed) {
+      shot.landed = true;
+      spawnSteamPuff(shot.toX, shot.toY);
+    }
   });
   drainShots = drainShots.filter((shot) => shot.remaining > 0);
+
+  steamPuffs.forEach((puff) => {
+    puff.remaining -= deltaSeconds;
+  });
+  steamPuffs = steamPuffs.filter((puff) => puff.remaining > 0);
 }
 
 function renderDrainShots(ctx) {
@@ -963,10 +998,29 @@ function renderDrainShots(ctx) {
     const progress = 1 - shot.remaining / DRAIN_SHOT_DURATION; // 0 -> 1, tower -> target
     const x = shot.fromX + (shot.toX - shot.fromX) * progress;
     const y = shot.fromY + (shot.toY - shot.fromY) * progress;
-    ctx.fillStyle = '#bfe9ff';
+    const trailX = shot.fromX + (shot.toX - shot.fromX) * Math.max(0, progress - 0.25);
+    const trailY = shot.fromY + (shot.toY - shot.fromY) * Math.max(0, progress - 0.25);
+    ctx.strokeStyle = 'rgba(240, 250, 255, 0.85)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(x, y, 4, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(trailX, trailY);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  });
+
+  steamPuffs.forEach((puff) => {
+    const progress = 1 - puff.remaining / STEAM_PUFF_DURATION; // 0 -> 1
+    const alpha = 0.75 * (1 - progress);
+    puff.particles.forEach((p) => {
+      const dist = p.travel * progress;
+      const px = puff.x + Math.cos(p.angle) * dist;
+      const py = puff.y + Math.sin(p.angle) * dist;
+      const size = p.size * (1 + progress * 0.8);
+      ctx.fillStyle = `rgba(235, 240, 240, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(px, py, size, 0, Math.PI * 2);
+      ctx.fill();
+    });
   });
 }
 

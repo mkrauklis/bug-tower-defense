@@ -82,7 +82,18 @@ const FLOOD_CELL_MAX = 100;
 // castle, not just sideways).
 const FLOOD_CHANNEL_DEPTH = 60;
 const FLOOD_CHANNEL_WIDTH = 50;
-const FLOOD_GLOBAL_TILT = 30;
+// Direct report: "I want it to flow more quickly like real water." The
+// per-neighbor transfer each simulation substep is driven by the actual
+// world-space HEIGHT DIFFERENCE between adjacent cells (see engine.js's
+// stepWaterSimOnce) -- raising WATER_FLOW_RATE_DEFAULT further wouldn't
+// help, it already saturates that calculation's own cap regardless of
+// how high it's set. The real lever is how much height this tilt spends
+// per cell, which 8px cells (two commits back, for smoother edges) cut
+// to under half of what 20px cells gave the exact same slope. 150 (5x
+// the original 30) restores a visibly fast-advancing wavefront -- tested
+// directly: water now threatens the castle within 10-15 simulated
+// seconds instead of 25+.
+const FLOOD_GLOBAL_TILT = 150;
 
 // Direct report (reversing an earlier one -- see git history for "it's
 // still using the old engine... make the channel floor have bumps"):
@@ -125,18 +136,27 @@ const FLOOD_SHELLS_PER_DRAIN = 0.12;
 // keeping up with FLOOD_BASE_SOURCE_RATE above (46 water units/second,
 // scaled against a 100-per-cell ceiling) -- a single starting Crab's
 // combat stats (damage 4, attackInterval 0.7) only drain ~5.7 units/sec,
-// under 1/8th of what's pouring in even at round 1, so of course the
-// tide just flows past it no matter where it's placed. This multiplier
-// scales ONLY the flood-drain side of that same calculation (applied in
+// a fraction of what's pouring in even at round 1, so of course the tide
+// just flows past it no matter where it's placed. This multiplier scales
+// ONLY the flood-drain side of that same calculation (applied in
 // updateTowerDrain(), never touching tower.stats.damage itself, so
-// Sandbox/Archery combat balance against real enemies is untouched) --
-// picked so a single base-tier Crab's drain roughly matches the round-1
-// source rate (5.7 * 8 = ~46), meaning one well-placed crab can just
-// about hold the round-1 tide at a single chokepoint, same as the
-// original "make a stand" design intent, with FLOOD_SOURCE_GROWTH_PER_
-// ROUND then pushing the player toward upgrades/more crabs over time
-// instead of making a lone crab feel pointless from round 1 on.
-const FLOOD_DRAIN_RATE_MULTIPLIER = 8;
+// Sandbox/Archery combat balance against real enemies is untouched).
+//
+// Direct report: "the crabs basically do no damage to the water... zero
+// effect." That was a real bug in drainFloodInRadius (see its own
+// comment -- fixed to divide the budget across only the cells actually
+// wet, not every cell in range), not this multiplier -- but this
+// multiplier was tuned back when that bug was already silently
+// throttling the achieved drain well below its nominal rate, so keeping
+// it at the same value now that the bug is gone made a single crab
+// nearly unkillable-proof (tested directly: full health held through 90+
+// seconds against round-growth source rate). Halved to 4 so a single
+// base Crab still clearly, visibly holds back the round-1 tide at a
+// chokepoint (the original "make a stand" intent) but genuinely needs
+// upgrades/more crabs as FLOOD_SOURCE_GROWTH_PER_ROUND outpaces it --
+// matching the reference clip's own "one turret will not be able to deal
+// with all this water" framing, not a lone permanent wall.
+const FLOOD_DRAIN_RATE_MULTIPLIER = 4;
 
 // The water-lab sim backing this grid -- floodSim.depth/floodSim.terrain/
 // floodSim.blocked ARE the old floodGrid/floodTerrain/per-cell obstacle
@@ -425,13 +445,25 @@ function getFloodCellsInRadius(x, y, radius) {
 function drainFloodInRadius(x, y, radius, drainPerSecond, deltaSeconds) {
   const cells = getFloodCellsInRadius(x, y, radius);
   if (cells.length === 0) return 0;
-  const perCellBudget = (drainPerSecond * deltaSeconds) / cells.length;
+  // Direct report: "the crabs basically do no damage to the water... zero
+  // effect." Root cause: the budget used to get divided across EVERY cell
+  // in range, dry ones included -- harmless back when FLOOD_CELL_SIZE was
+  // coarse enough that most of a tower's range circle was actually
+  // channel, but shrinking the grid (previous commit) multiplied the cell
+  // count in the same radius without multiplying how much of it is
+  // actually wet, so the per-cell share (and therefore the total, since
+  // dry cells contribute nothing) collapsed toward zero. Dividing across
+  // only the cells that are actually wet keeps a tower's real total drain
+  // capacity at drainPerSecond regardless of grid resolution or how much
+  // of its range circle happens to be dry sand.
+  const wetCells = cells.filter(({ col, row }) => floodSim.depth[floodIndex(col, row)] > 0);
+  if (wetCells.length === 0) return 0;
+  const perCellBudget = (drainPerSecond * deltaSeconds) / wetCells.length;
   let totalDrained = 0;
-  cells.forEach(({ col, row }) => {
+  wetCells.forEach(({ col, row }) => {
     const idx = floodIndex(col, row);
     const current = floodSim.depth[idx];
     const actual = Math.min(current, perCellBudget);
-    if (actual <= 0) return;
     floodSim.depth[idx] = current - actual;
     totalDrained += actual;
     wakeWaterCell(floodSim, col, row);
@@ -496,6 +528,16 @@ let floodStreambedLayer = null;
 let floodStreambedLayerCtx = null;
 let floodStreambedLayerDirty = true;
 
+// Direct report (reference clip attached): a wide, solid, dark wet-mud
+// bank with a pale rim at its edge, not a faint tint. RIM_T is how much of
+// the falloff (0 at the very edge, 1 at the channel's own deepest point)
+// the pale-to-mud blend spans -- past it, it's flat FLOOD_STREAMBED_MUD_
+// COLOR at FLOOD_STREAMBED_MAX_ALPHA, same as the reference's solid dirt.
+const FLOOD_STREAMBED_RIM_T = 0.22;
+const FLOOD_STREAMBED_RIM_COLOR = [255, 214, 92];
+const FLOOD_STREAMBED_MUD_COLOR = [83, 61, 38];
+const FLOOD_STREAMBED_MAX_ALPHA = 0.82;
+
 function sampleFloodChannelDepth(col, row) {
   if (!isValidFloodCell(col, row)) return 0;
   return floodChannelDepth[floodIndex(col, row)];
@@ -530,10 +572,29 @@ function renderFloodStreambed(ctx) {
           continue;
         }
         const depth = lerp(lerp(d00, d10, colT), lerp(d01, d11, colT), rowT);
-        data[idx] = 90;
-        data[idx + 1] = 70;
-        data[idx + 2] = 40;
-        data[idx + 3] = Math.round(Math.max(0, Math.min(0.3, (depth / FLOOD_CHANNEL_DEPTH) * 0.3)) * 255);
+        // Direct report (reference clip attached): a wide, solid wet-mud
+        // bank on both sides of the water, with a lighter rim right where
+        // it meets the dry ground -- this used to read as barely more
+        // than a faint tint (alpha capped at 0.3) because it was tuned
+        // when the whole channel was the one thing being compared against
+        // water-lab's own (bank-less) look. A short rim band (t below
+        // FLOOD_STREAMBED_RIM_T) blends up from a light sandy highlight
+        // instead of jumping straight to full mud, same idea as the
+        // reference's pale edge line; past that band it's solid dark mud.
+        const t = Math.min(1, depth / FLOOD_CHANNEL_DEPTH);
+        // Two distinct phases, not one continuous blend -- a continuous
+        // lerp across the whole band made the rim fade in at the same low
+        // alpha as everything else near the edge, reading as a smudge
+        // rather than a highlight. Alpha ramps to full strength quickly
+        // (within the rim band itself) so the rim color actually shows up
+        // solid at FLOOD_STREAMBED_MAX_ALPHA, THEN color crossfades from
+        // rim to mud over the following band while alpha just holds.
+        const rimT = Math.min(1, t / FLOOD_STREAMBED_RIM_T);
+        const colorT = Math.max(0, Math.min(1, (t - FLOOD_STREAMBED_RIM_T) / FLOOD_STREAMBED_RIM_T));
+        data[idx] = Math.round(lerp(FLOOD_STREAMBED_RIM_COLOR[0], FLOOD_STREAMBED_MUD_COLOR[0], colorT));
+        data[idx + 1] = Math.round(lerp(FLOOD_STREAMBED_RIM_COLOR[1], FLOOD_STREAMBED_MUD_COLOR[1], colorT));
+        data[idx + 2] = Math.round(lerp(FLOOD_STREAMBED_RIM_COLOR[2], FLOOD_STREAMBED_MUD_COLOR[2], colorT));
+        data[idx + 3] = Math.round(rimT * FLOOD_STREAMBED_MAX_ALPHA * 255);
       }
     }
     floodStreambedLayerCtx.putImageData(imageData, 0, 0);
