@@ -790,6 +790,33 @@ function renderSandCastleDecor(ctx, decor, time = 0) {
   if (decor.goal) drawSandCastle(ctx, decor.goal.x, decor.goal.y, decor.goal.size, time);
 }
 
+// Direct report (comparing the real game against water-lab's own editor
+// side by side): "get rid of the textures in the real levels, just use
+// the color scheme of the editor... we can fix that [decoration] later."
+// A deliberately stripped-down pass for the flood maps specifically --
+// same castle/loot (the actual goal/game-state, not surface decoration)
+// but no sand photo texture, no grain, and no driftwood/starfish/ripple
+// scatter, so the terrain+water rendering itself is what's being judged
+// right now. renderSandCastleDecor/renderSandCastleBackground above are
+// untouched for any other mode that still wants the full decorated look.
+function renderFloodCleanDecor(ctx, decor, time = 0) {
+  // Driftwood stays drawn -- unlike starfish/ripples it's not pure
+  // decoration, it's also a physical flood obstacle (MAP_OBSTACLES,
+  // isPointInObstacle); drawing it is what makes "the water flows around
+  // it" actually readable instead of an unexplained dimple in the water.
+  decor.driftwood.forEach((log) => drawDriftwood(ctx, log));
+
+  const healthRatio = Math.max(0, playerHealth / PLAYER_STARTING_HEALTH);
+  const visibleLootCount = Math.round(decor.loot.length * healthRatio);
+  decor.loot.slice(0, visibleLootCount).forEach((piece) => drawLootPiece(ctx, piece.x, piece.y, piece.kind, piece.color));
+  if (decor.goal) drawSandCastle(ctx, decor.goal.x, decor.goal.y, decor.goal.size, time);
+}
+
+function renderFloodCleanBackground(ctx, width, height) {
+  ctx.fillStyle = TERRAIN_THEMES.sandCastleFlood.background;
+  ctx.fillRect(0, 0, width, height);
+}
+
 const SAND_CASTLE_DECOR = {
   goal: SAND_CASTLE_GOAL,
   driftwood: SAND_CASTLE_DRIFTWOOD,
@@ -880,11 +907,91 @@ const SERPENTINE_COVE_DECOR = {
 };
 
 // ---------------------------------------------------------------------------
+// River Bend -- a showcase map built to prove out the clean flood-terrain
+// rendering + faster flow: one big, dramatic hairpin bend (not several
+// small switchbacks like Serpentine Cove) with a couple of driftwood
+// obstacles sitting IN the channel for the water to visibly flow around,
+// while staying contained within its own banks despite the faster
+// FLOOD_GLOBAL_TILT (flood.js) and the obstacles' local blockage.
+// ---------------------------------------------------------------------------
+
+const RIVER_BEND_GOAL = { x: 240, y: 580, size: 60, radius: 70 };
+
+const RIVER_BEND_SPAWN_EDGE = { x1: -10, y1: 40, x2: -10, y2: 220 };
+
+// Direct report (first attempt): a closed hexagon-ish loop reads as a
+// maze, not "a big, dramatic bend." Redrawn as one true open C -- enters
+// top-left, sweeps right then down the right side, then back left along
+// the bottom to a goal placed bottom-LEFT (not looping back toward the
+// entry), so the path never has to double back near itself at all; the
+// top leg (y~100-120) and bottom leg (y~560-600) are 400+ px apart.
+const RIVER_BEND_STREAM = [
+  { x: 0, y: 120 },
+  { x: 450, y: 100 },
+  { x: 750, y: 220 },
+  { x: 820, y: 430 },
+  { x: 700, y: 580 },
+  { x: 450, y: 600 },
+  { x: RIVER_BEND_GOAL.x, y: RIVER_BEND_GOAL.y },
+];
+
+// Two logs sitting right in the channel (not parked on a dry bank like
+// every other map's own driftwood) -- one on the right-side bend, one on
+// the bottom stretch, each offset to one side of the stream's own
+// centerline so there's clearly more open channel on one side than the
+// other, same way a real river splits around a snag.
+const RIVER_BEND_DRIFTWOOD = [
+  { x1: 775, y1: 300, x2: 810, y2: 335, radius: 14 },
+  { x1: 570, y1: 570, x2: 605, y2: 595, radius: 13 },
+];
+
+const RIVER_BEND_STARFISH = buildSandCastleScatter(10, 41.17, 67.31, 12.59).map((point) => {
+  const colorIndex = Math.floor(point.pick * 97) % SAND_CASTLE_STARFISH_COLORS.length;
+  return {
+    x: point.x,
+    y: point.y,
+    size: 8 + point.pick * 7,
+    color: SAND_CASTLE_STARFISH_COLORS[colorIndex],
+    spriteKey: SAND_CASTLE_STARFISH_SPRITE_KEYS[colorIndex],
+    rotation: point.pick * Math.PI * 2,
+  };
+});
+
+const RIVER_BEND_RIPPLES = buildSandCastleScatter(40, 9.47, 51.83, 19.71).map((point) => ({
+  x: point.x,
+  y: point.y,
+  width: 30 + point.pick * 50,
+}));
+
+const RIVER_BEND_LOOT = [
+  { x: 180, y: 510, kind: 'bracelet', color: '#ffd54f' },
+  { x: 300, y: 540, kind: 'shell', color: '#f3b2c0' },
+  { x: 320, y: 630, kind: 'bottlecap', color: '#8bd8d0' },
+  { x: 180, y: 640, kind: 'bracelet', color: '#c9a227' },
+];
+
+const RIVER_BEND_DECOR = {
+  goal: RIVER_BEND_GOAL,
+  driftwood: RIVER_BEND_DRIFTWOOD,
+  starfish: RIVER_BEND_STARFISH,
+  ripples: RIVER_BEND_RIPPLES,
+  loot: RIVER_BEND_LOOT,
+};
+
+// ---------------------------------------------------------------------------
 // Terrain theme registry — each theme owns a background color plus a decor
 // renderer taking that map's own `decor` object. renderMap()/
 // renderMapPreview() below both dispatch through this rather than
 // special-casing map ids.
 // ---------------------------------------------------------------------------
+
+// Direct report: "get rid of the textures in the real levels, just use
+// the color scheme of the editor" (water-lab's own drawWaterTopology,
+// water-lab/render.js -- a flat brown-for-land/grey-for-seafloor split,
+// no photo texture). A mid-tone brown close to that ramp's low end, since
+// Sand Castle/Serpentine Cove's dry ground sits at or near its own
+// terrain's "sea level" already (see flood.js's own buildFloodTerrain).
+const FLOOD_CLEAN_LAND_COLOR = '#8a6d45';
 
 const TERRAIN_THEMES = {
   // Archery Range (Sandbox's own testing map, see its own section above).
@@ -893,6 +1000,16 @@ const TERRAIN_THEMES = {
   // Deliberately desaturated/overcast tan rather than a bright sunny
   // yellow, matching the user's own reference sand-texture image.
   sandCastle: { background: '#d9c192', renderDecor: renderSandCastleDecor, renderBackground: renderSandCastleBackground },
+  // Direct report: "get rid of the textures in the real levels, just use
+  // the color scheme of the editor" -- flat fill (no photo tile, no grain
+  // pass -- skipGrain below), minimal decor (renderFloodCleanDecor above).
+  // Both flood maps (Sand Castle, Serpentine Cove) point their own
+  // `terrain` field at this instead of 'sandCastle' now; that theme entry
+  // is untouched in case anything else still wants the fully decorated
+  // look. Color is FLOOD_CLEAN_LAND_COLOR (flood.js) so the one dry-
+  // ground color and the wet-channel/water colors it sits next to are
+  // all tuned together in one place.
+  sandCastleFlood: { background: FLOOD_CLEAN_LAND_COLOR, renderDecor: renderFloodCleanDecor, renderBackground: renderFloodCleanBackground, skipGrain: true },
 };
 
 // Tiled real-photo sand texture (pixelated via scripts/pixelate.py from the
@@ -925,8 +1042,10 @@ function fillThemeBackground(ctx, theme, width, height) {
     ctx.fillRect(0, 0, width, height);
   }
   // Pixel-grain texture pass: every terrain's own ground gets this same
-  // grain layer, tinted off its own background color.
-  drawGrain(ctx, GROUND_GRAIN_SPECKS, 0, 0, theme.background, 3);
+  // grain layer, tinted off its own background color -- except a theme
+  // that opts out (skipGrain), since "no decorative texture clutter" was
+  // the explicit ask for the flood maps' own clean theme.
+  if (!theme.skipGrain) drawGrain(ctx, GROUND_GRAIN_SPECKS, 0, 0, theme.background, 3);
 }
 
 // ---------------------------------------------------------------------------
@@ -950,7 +1069,7 @@ const MAP_TYPES = {
     ]],
     pathWidth: 56,
     pathColors: { outline: '#9a7a4a', fill: '#d9c192' },
-    terrain: 'sandCastle',
+    terrain: 'sandCastleFlood',
     decor: SAND_CASTLE_DECOR,
     openField: true,
     goal: SAND_CASTLE_GOAL,
@@ -970,13 +1089,33 @@ const MAP_TYPES = {
     ]],
     pathWidth: 56,
     pathColors: { outline: '#9a7a4a', fill: '#d9c192' },
-    terrain: 'sandCastle',
+    terrain: 'sandCastleFlood',
     decor: SERPENTINE_COVE_DECOR,
     openField: true,
     goal: SERPENTINE_COVE_GOAL,
     obstacles: SERPENTINE_COVE_DRIFTWOOD,
     spawnEdge: SERPENTINE_COVE_SPAWN_EDGE,
     stream: SERPENTINE_COVE_STREAM,
+  },
+  riverBend: {
+    id: 'riverBend',
+    name: 'River Bend',
+    builtin: true,
+    // Same unused-placeholder convention as the other flood maps' own
+    // `paths` -- MAP_OPEN_FIELD means this is never actually stroked.
+    paths: [[
+      { x: RIVER_BEND_SPAWN_EDGE.x1, y: (RIVER_BEND_SPAWN_EDGE.y1 + RIVER_BEND_SPAWN_EDGE.y2) / 2 },
+      { x: RIVER_BEND_GOAL.x, y: RIVER_BEND_GOAL.y },
+    ]],
+    pathWidth: 56,
+    pathColors: { outline: '#9a7a4a', fill: '#d9c192' },
+    terrain: 'sandCastleFlood',
+    decor: RIVER_BEND_DECOR,
+    openField: true,
+    goal: RIVER_BEND_GOAL,
+    obstacles: RIVER_BEND_DRIFTWOOD,
+    spawnEdge: RIVER_BEND_SPAWN_EDGE,
+    stream: RIVER_BEND_STREAM,
   },
   archeryRange: {
     id: 'archeryRange',
@@ -1002,7 +1141,7 @@ const MAP_TYPES = {
 // up on the map-select screen (listAllMaps(), game.js). Archery Range stays
 // out of this, same as it always was, reached only through its own
 // Town-hub building.
-const MAP_TYPE_ORDER = ['sandCastle', 'serpentineCove'];
+const MAP_TYPE_ORDER = ['sandCastle', 'serpentineCove', 'riverBend'];
 
 // ---------------------------------------------------------------------------
 // Active-map state. MAP_PATHS/MAP_PATH_WIDTH are what every other file

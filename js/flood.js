@@ -534,8 +534,16 @@ let floodStreambedLayerDirty = true;
 // the pale-to-mud blend spans -- past it, it's flat FLOOD_STREAMBED_MUD_
 // COLOR at FLOOD_STREAMBED_MAX_ALPHA, same as the reference's solid dirt.
 const FLOOD_STREAMBED_RIM_T = 0.22;
+const FLOOD_STREAMBED_DEEP_T = 0.6;
 const FLOOD_STREAMBED_RIM_COLOR = [255, 214, 92];
 const FLOOD_STREAMBED_MUD_COLOR = [83, 61, 38];
+// Direct report: "clean brown land / grey seafloor" -- the deepest part
+// of the channel (closest to its own centerline, also where water sits
+// most often) crossfades on into this grey past FLOOD_STREAMBED_DEEP_T,
+// same two-tone split water-lab's own drawWaterTopology uses between dry
+// land and submerged seafloor, rather than solid mud everywhere under
+// the water too.
+const FLOOD_STREAMBED_DEEP_COLOR = [87, 90, 94];
 const FLOOD_STREAMBED_MAX_ALPHA = 0.82;
 
 function sampleFloodChannelDepth(col, row) {
@@ -591,9 +599,15 @@ function renderFloodStreambed(ctx) {
         // rim to mud over the following band while alpha just holds.
         const rimT = Math.min(1, t / FLOOD_STREAMBED_RIM_T);
         const colorT = Math.max(0, Math.min(1, (t - FLOOD_STREAMBED_RIM_T) / FLOOD_STREAMBED_RIM_T));
-        data[idx] = Math.round(lerp(FLOOD_STREAMBED_RIM_COLOR[0], FLOOD_STREAMBED_MUD_COLOR[0], colorT));
-        data[idx + 1] = Math.round(lerp(FLOOD_STREAMBED_RIM_COLOR[1], FLOOD_STREAMBED_MUD_COLOR[1], colorT));
-        data[idx + 2] = Math.round(lerp(FLOOD_STREAMBED_RIM_COLOR[2], FLOOD_STREAMBED_MUD_COLOR[2], colorT));
+        const deepT = Math.max(0, Math.min(1, (t - FLOOD_STREAMBED_DEEP_T) / (1 - FLOOD_STREAMBED_DEEP_T)));
+        const bandColor = [
+          lerp(FLOOD_STREAMBED_RIM_COLOR[0], FLOOD_STREAMBED_MUD_COLOR[0], colorT),
+          lerp(FLOOD_STREAMBED_RIM_COLOR[1], FLOOD_STREAMBED_MUD_COLOR[1], colorT),
+          lerp(FLOOD_STREAMBED_RIM_COLOR[2], FLOOD_STREAMBED_MUD_COLOR[2], colorT),
+        ];
+        data[idx] = Math.round(lerp(bandColor[0], FLOOD_STREAMBED_DEEP_COLOR[0], deepT));
+        data[idx + 1] = Math.round(lerp(bandColor[1], FLOOD_STREAMBED_DEEP_COLOR[1], deepT));
+        data[idx + 2] = Math.round(lerp(bandColor[2], FLOOD_STREAMBED_DEEP_COLOR[2], deepT));
         data[idx + 3] = Math.round(rimT * FLOOD_STREAMBED_MAX_ALPHA * 255);
       }
     }
