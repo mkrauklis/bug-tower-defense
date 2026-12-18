@@ -1024,12 +1024,14 @@ function getTowerVisualSize(tower) {
 // in the same px units as getTowerVisualSize's own return value — NOT a
 // ratio against baseStats.size like TOWER_SPRITE_SCALE above, since
 // Crab's size growth comes entirely from swapping to a bigger source
-// image per tier, not from stats.size changing. Values are the base
-// tier's own 16px visual size scaled by the reference sheet's actual
-// measured width ratios between its 5 crabs (24:42:59:77:106px wide),
-// so each tier's relative size jump on screen matches the user's own
-// reference art, not an invented curve.
-const CRAB_TIER_VISUAL_SIZE = [16, 28, 39, 51, 71];
+// image per tier, not from stats.size changing. Direct report (crab
+// screenshotted sitting on the Sand Castle structure): "clearly
+// undersized" against the castle/map elements -- these used to be the
+// reference sheet's own measured width ratios (24:42:59:77:106px wide)
+// scaled DOWN to a 16px base tier; rendered at the reference sheet's
+// actual width instead (no more 2/3 scale-down) so the base tier reads
+// clearly at a glance instead of as a near-invisible speck.
+const CRAB_TIER_VISUAL_SIZE = [24, 42, 59, 77, 106];
 
 // Path-aware sprite key (Brawler/Barnacle Path follow-up): tier 0 (freshly
 // placed, upgradesPurchased 0, chosenPath still null -- nothing committed

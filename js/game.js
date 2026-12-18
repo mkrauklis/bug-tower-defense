@@ -1399,40 +1399,47 @@ function getStrongestAuraFor(targetTower) {
 // Flood mechanic's own per-tower update (replaces updateTowerAttack for
 // every tower outside Sandbox — see update()'s own mode branch, and
 // flood.js's header comment for the full rationale). There's no discrete
-// enemy to target/fire a projectile at any more, so a tower continuously
-// drains whatever water sits within its own range instead, at the same
+// enemy to target/fire a projectile at any more, so a tower drains
+// whatever water sits within its own range instead, at the same
 // damage/attackInterval-derived rate updateTowerAttack's projectile hits
 // always added up to ("drain it in a radius" — the explicit answer for
-// how towers fight the flood). attackFlash/attackCooldown are still
-// driven here, on the same attackInterval cadence, purely so
-// renderTower()'s existing claw-swing animation keeps playing — it has
-// no idea whether it's being fed by combat or drainage, and doesn't need
-// to. tower.totalDamageDealt (the same field the old per-hit damage
-// accumulated into, see renderSelectedTowerSection's own "Water Drained"
-// label swap) now tracks total water drained instead.
+// how towers fight the flood).
+//
+// Direct report: "the crab basically does no damage to the water...
+// water should visibly VANISH at the specific spot the crab's attack
+// hits, not just some invisible internal drain budget." The original
+// version split each tick's whole budget evenly across EVERY wet cell in
+// the tower's full range (130px) continuously, every frame — numerically
+// correct in aggregate (that's what the earlier drainFloodInRadius wet-
+// cells-only fix got right), but spread so thin nothing ever visibly
+// dropped, and the cosmetic shot/steam-puff (spawnDrainShot below) only
+// ever watched that invisible drain happen, never caused any of it
+// itself. Reworked so the drain itself now fires in the SAME discrete
+// bursts as the shot, landing at the SAME point (FLOOD_DRAIN_SPLASH_
+// RADIUS, much smaller than the tower's full range) — the full
+// attackInterval's worth of budget in one lump at the impact point
+// instead of trickled continuously across the whole range, so a visible
+// patch of depth actually disappears exactly where the steam puff lands.
 function updateTowerDrain(tower, deltaSeconds) {
   if (TOWER_TYPES[tower.type].consumable) return; // Booming Bananas/Thorns: no ongoing behavior either way
   tower.attackFlash = Math.max(0, tower.attackFlash - deltaSeconds);
   tower.attackCooldown = Math.max(0, tower.attackCooldown - deltaSeconds);
+  if (tower.attackCooldown > 0) return; // between bursts -- nothing to drain or show yet
+
+  const wettest = getWettestCellInRadius(tower.x, tower.y, tower.stats.range);
+  if (!wettest) return; // nothing in range to hit -- cooldown stays at 0, retries next frame
+
+  tower.attackCooldown = tower.stats.attackInterval;
+  tower.attackFlash = ATTACK_FLASH_DURATION;
+  tower.attackAngle = Math.atan2(wettest.y - tower.y, wettest.x - tower.x);
+  spawnDrainShot(tower.x, tower.y, wettest.x, wettest.y);
 
   const drainPerSecond = (tower.stats.damage / tower.stats.attackInterval) * FLOOD_DRAIN_RATE_MULTIPLIER;
-  const drained = drainFloodInRadius(tower.x, tower.y, tower.stats.range, drainPerSecond, deltaSeconds);
+  const drained = drainFloodInRadius(wettest.x, wettest.y, FLOOD_DRAIN_SPLASH_RADIUS, drainPerSecond, tower.stats.attackInterval);
   if (drained <= 0) return;
 
   tower.totalDamageDealt += drained;
   money += drained * FLOOD_SHELLS_PER_DRAIN;
-
-  if (tower.attackCooldown <= 0) {
-    tower.attackCooldown = tower.stats.attackInterval;
-    tower.attackFlash = ATTACK_FLASH_DURATION;
-    // Cosmetic aim/shot only — drainFloodInRadius above already treated
-    // every cell in range uniformly regardless of direction.
-    const wettest = getWettestCellInRadius(tower.x, tower.y, tower.stats.range);
-    if (wettest) {
-      tower.attackAngle = Math.atan2(wettest.y - tower.y, wettest.x - tower.x);
-      spawnDrainShot(tower.x, tower.y, wettest.x, wettest.y);
-    }
-  }
 }
 
 function updateTowerAttack(tower, x, y, deltaSeconds) {

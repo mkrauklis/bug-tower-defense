@@ -59,7 +59,13 @@
 // matching line).
 WATER_PIPE_SPRITE.src = 'sprites/terrain/pipe.png';
 
-const FLOOD_CELL_SIZE = 8;
+// Direct report: "the grid [should be] finer specifically in the actual
+// game levels... leaving whatever the editor's own default grid size is
+// untouched" -- this is the real game's own grid (water-lab's lab pages
+// keep their own separate default, unchanged). Was 8 (one commit back,
+// from 20); halved again here for a visibly smoother channel -- see
+// FLOOD_GLOBAL_TILT below for the matching flow-speed retune this forces.
+const FLOOD_CELL_SIZE = 4;
 // The pipe sprite's own size is tuned against this (see resetFlood's own
 // floodSim.pipeScale, and getWaterPipeGeometry's comment in water-depth-
 // render.js) rather than FLOOD_CELL_SIZE directly, so a grid-resolution
@@ -88,12 +94,18 @@ const FLOOD_CHANNEL_WIDTH = 50;
 // stepWaterSimOnce) -- raising WATER_FLOW_RATE_DEFAULT further wouldn't
 // help, it already saturates that calculation's own cap regardless of
 // how high it's set. The real lever is how much height this tilt spends
-// per cell, which 8px cells (two commits back, for smoother edges) cut
-// to under half of what 20px cells gave the exact same slope. 150 (5x
-// the original 30) restores a visibly fast-advancing wavefront -- tested
-// directly: water now threatens the castle within 10-15 simulated
-// seconds instead of 25+.
-const FLOOD_GLOBAL_TILT = 150;
+// per cell, which shrinks every time FLOOD_CELL_SIZE does (more, smaller
+// steps across the same real slope). Retuned twice so far: 150 (5x the
+// original 30) for the 20px->8px cut, then 600 (4x again) for the most
+// recent 8px->4px cut below -- each time measured directly (a no-tower
+// trial accumulating getFloodGoalDamage every tick) rather than guessed,
+// since the relationship isn't linear in FLOOD_CELL_SIZE (crossing the
+// same real distance costs more steps AND a smaller per-step nudge at a
+// finer resolution, not just one or the other). Current number: the
+// castle takes its first real damage ~20s in and is seriously threatened
+// by 45-60s with nothing defending it, matching how the 150/8px tuning
+// used to feel before this latest cut.
+const FLOOD_GLOBAL_TILT = 600;
 
 // Direct report (reversing an earlier one -- see git history for "it's
 // still using the old engine... make the channel floor have bumps"):
@@ -157,6 +169,15 @@ const FLOOD_SHELLS_PER_DRAIN = 0.12;
 // matching the reference clip's own "one turret will not be able to deal
 // with all this water" framing, not a lone permanent wall.
 const FLOOD_DRAIN_RATE_MULTIPLIER = 4;
+
+// Direct report: "water should visibly VANISH at the specific spot the
+// crab's attack hits" -- how wide a patch each drain burst (game.js's
+// updateTowerDrain) concentrates its whole attackInterval's budget into,
+// centered on the shot's own landing point rather than spread across the
+// tower's full 130px range. Smaller than FLOOD_CHANNEL_WIDTH (50) so a
+// burst lands as a visible dent in the channel's water instead of
+// touching bank-to-bank every time.
+const FLOOD_DRAIN_SPLASH_RADIUS = 20;
 
 // The water-lab sim backing this grid -- floodSim.depth/floodSim.terrain/
 // floodSim.blocked ARE the old floodGrid/floodTerrain/per-cell obstacle
@@ -471,12 +492,13 @@ function drainFloodInRadius(x, y, radius, drainPerSecond, deltaSeconds) {
   return totalDrained;
 }
 
-// The single wettest cell in range, in world coordinates -- used purely
-// for cosmetic aiming (a draining Crab's claw-swing animation points at
-// whatever water it's actually draining, rather than a fixed direction),
-// not by the drain math itself (drainFloodInRadius above already treats
-// every cell in range uniformly). Returns null when nothing in range is
-// wet at all, so a tower with no water nearby just doesn't animate.
+// The single wettest cell in range, in world coordinates -- both the
+// claw-swing/shot's own aim point AND (since updateTowerDrain's own
+// splash-burst rework, game.js) the actual center of that burst's
+// drainFloodInRadius call, so the tower visibly empties the water it's
+// aiming at instead of aiming at one point while draining uniformly
+// somewhere else. Returns null when nothing in range is wet at all, so a
+// tower with no water nearby just doesn't fire or drain this tick.
 function getWettestCellInRadius(x, y, radius) {
   const cells = getFloodCellsInRadius(x, y, radius);
   let best = null;
