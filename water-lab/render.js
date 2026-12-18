@@ -8,13 +8,25 @@
 // what elevation things are" + "get rid of the contour lines entirely...
 // use two separate color palettes split at sea level, a brown palette for
 // everything above elevation 0 and a grey palette for everything below."
-// Brown reads as dry land (darker near the waterline, paler sandy tan at
-// higher peaks); grey reads as seafloor (lighter just below sea level,
-// darker in deeper water) -- so which side of zero a cell is on, and
-// roughly how far from it, are both readable from color alone, no lines
-// needed.
-const WATER_TOPO_LAND_LOW_COLOR = [107, 84, 48];       // right at sea level -- darker brown
-const WATER_TOPO_LAND_HIGH_COLOR = [230, 213, 171];    // highest peaks -- pale sandy tan
+// The seabed (height < 0) side is untouched by everything below -- lighter
+// grey just below sea level, darker in deeper water, exactly as before.
+//
+// The dry-land (height >= 0) side was later replaced with a full relief
+// ramp, direct spec (more specific than, and superseding, the original
+// "brown above sea level" rule for this side only): "valleys: darker
+// grey. The main/base level of the terrain: sand-colored/beige -- same as
+// whatever renders at hilltops today. Climbing into hills: gradually
+// shifts from that base toward brown. Top 10% of a hill's elevation
+// range: white (snow cap), with an IMMEDIATE/sharp transition there, not
+// gradual -- like hitting a snow line. Symmetric walking back down the
+// other side." Reusing this file's own former "sea level" brown and
+// "highest peak" beige as the new HILL and PLAINS colors respectively --
+// literally the colors the report pointed at ("basically beige like the
+// tops of the hills are today") -- rather than inventing new ones.
+const WATER_TOPO_VALLEY_COLOR = [94, 91, 87];          // lowest dry-land relief -- darker grey
+const WATER_TOPO_PLAINS_COLOR = [230, 213, 171];       // the base/majority level -- pale sandy beige (was this file's old "highest peak" color)
+const WATER_TOPO_HILL_COLOR = [107, 84, 48];           // climbing into hills -- brown (was this file's old "sea level" color)
+const WATER_TOPO_SNOW_COLOR = [247, 248, 250];         // top 10% -- snow cap, near-white
 const WATER_TOPO_SEABED_SHALLOW_COLOR = [150, 150, 150]; // just below sea level -- lighter grey
 const WATER_TOPO_SEABED_DEEP_COLOR = [55, 58, 62];        // deepest seafloor -- darker grey
 
@@ -32,6 +44,16 @@ const WATER_TOPO_SEABED_DEEP_COLOR = [55, 58, 62];        // deepest seafloor --
 const WATER_TOPO_LAND_VISUAL_MAX_HEIGHT = 55;
 const WATER_TOPO_SEABED_VISUAL_MAX_DEPTH = 55;
 
+// Band boundaries for the dry-land relief ramp above, all expressed as a
+// fraction of WATER_TOPO_LAND_VISUAL_MAX_HEIGHT (0 = sea level, 1 = the
+// visual ceiling) -- see waterTopoColorForHeight. Only the snowline is a
+// hard, sharp cutoff (the one place the direct spec explicitly calls for
+// "immediate, not gradual"); every other boundary blends smoothly into
+// its neighbor.
+const WATER_TOPO_VALLEY_BAND_END = 0.1;   // below this: blending FROM valley grey
+const WATER_TOPO_PLAINS_BAND_END = 0.55;  // flat beige plains hold from VALLEY_BAND_END to here
+const WATER_TOPO_SNOWLINE = 0.9;          // at/above this: solid white, no blend at all
+
 // WATER_SHALLOW_COLOR/WATER_DEEP_COLOR/lerpColor now live in water-depth-
 // render.js (loaded before this file) -- see this file's own drawWaterScene
 // comment for why.
@@ -47,7 +69,13 @@ function waterTopoColorForHeight(height) {
     return lerpColor(WATER_TOPO_SEABED_SHALLOW_COLOR, WATER_TOPO_SEABED_DEEP_COLOR, t);
   }
   const t = Math.max(0, Math.min(1, height / WATER_TOPO_LAND_VISUAL_MAX_HEIGHT));
-  return lerpColor(WATER_TOPO_LAND_LOW_COLOR, WATER_TOPO_LAND_HIGH_COLOR, t);
+  if (t >= WATER_TOPO_SNOWLINE) return WATER_TOPO_SNOW_COLOR; // sharp cutoff -- no blend, by design
+  if (t <= WATER_TOPO_VALLEY_BAND_END) {
+    return lerpColor(WATER_TOPO_VALLEY_COLOR, WATER_TOPO_PLAINS_COLOR, t / WATER_TOPO_VALLEY_BAND_END);
+  }
+  if (t <= WATER_TOPO_PLAINS_BAND_END) return WATER_TOPO_PLAINS_COLOR;
+  const climbT = (t - WATER_TOPO_PLAINS_BAND_END) / (WATER_TOPO_SNOWLINE - WATER_TOPO_PLAINS_BAND_END);
+  return lerpColor(WATER_TOPO_PLAINS_COLOR, WATER_TOPO_HILL_COLOR, climbT);
 }
 
 // Topo terrain pass: direct report (with a screenshot of a sculpted pit
@@ -66,7 +94,7 @@ function waterTopoColorForHeight(height) {
 // sculpted radial pit/pile, same shape the Pile/Shovel brush always
 // makes) turned that same bucketing into obvious concentric rings, since
 // a true gradient only had ~16 colors in it at a time. No contour lines
-// at all -- see this file's own WATER_TOPO_LAND_LOW_COLOR/etc. comment
+// at all -- see this file's own WATER_TOPO_PLAINS_COLOR/etc. comment
 // for why color alone now carries the whole "how high/deep is this"
 // signal.
 function drawWaterTopology(ctx, sim) {

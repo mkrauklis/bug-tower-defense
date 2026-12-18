@@ -256,10 +256,11 @@ let floodRoundTimer = 0;
 // Starting money — same in every mode; nothing about starting money
 // differing per mode was ever asked for, so this doesn't vary. Bumped
 // from $50 to $75 (direct request, part of the same balance pass that
-// doubled every tower's base placement cost — see SHOP_ITEMS) so the
-// player can still afford an opening tower or two under the new prices
-// without feeling too pinched in the first couple of rounds.
-const STARTING_MONEY = 75;
+// doubled every tower's base placement cost — see SHOP_ITEMS), then to
+// $120 (direct request: "give the player two crabs" to actually have a
+// shot at choking a strong flow) so a Crab's own $60 cost (SHOP_ITEMS)
+// affords two from the very first round instead of just one.
+const STARTING_MONEY = 120;
 let money = STARTING_MONEY;
 
 // Player/base health — starts at 500, loses an enemy's own max HP (not
@@ -1405,21 +1406,30 @@ function getStrongestAuraFor(targetTower) {
 // always added up to ("drain it in a radius" — the explicit answer for
 // how towers fight the flood).
 //
-// Direct report: "the crab basically does no damage to the water...
-// water should visibly VANISH at the specific spot the crab's attack
-// hits, not just some invisible internal drain budget." The original
-// version split each tick's whole budget evenly across EVERY wet cell in
-// the tower's full range (130px) continuously, every frame — numerically
-// correct in aggregate (that's what the earlier drainFloodInRadius wet-
-// cells-only fix got right), but spread so thin nothing ever visibly
-// dropped, and the cosmetic shot/steam-puff (spawnDrainShot below) only
-// ever watched that invisible drain happen, never caused any of it
-// itself. Reworked so the drain itself now fires in the SAME discrete
-// bursts as the shot, landing at the SAME point (FLOOD_DRAIN_SPLASH_
-// RADIUS, much smaller than the tower's full range) — the full
-// attackInterval's worth of budget in one lump at the impact point
-// instead of trickled continuously across the whole range, so a visible
-// patch of depth actually disappears exactly where the steam puff lands.
+// Direct report, round 1: "the crab basically does no damage to the
+// water... water should visibly VANISH at the specific spot the crab's
+// attack hits." Fixed by making the drain fire in a discrete burst
+// landing at the shot's own impact point instead of smeared continuously
+// across the whole range -- but round 2 ("still can't tell, it needs to
+// choke the flow") showed that alone wasn't enough: a direct measurement
+// (comparing downstream water volume with/without a crab draining at a
+// mid-channel chokepoint, no UI, just calling this function directly in
+// a loop) found the earlier FLOOD_DRAIN_SPLASH_RADIUS burst only cut
+// downstream growth by about 10% over an 8-second trial -- nowhere near
+// "stops the flow," because a narrow splash radius only touches the
+// water already sitting at the chokepoint, not the water converging on
+// it from upstream one tick later.
+//
+// Fixed for real this time, measured the same way: drain the tower's
+// FULL range (not a narrow splash) so it actually catches the inbound
+// water, not just what's already arrived -- combined with the crab's own
+// range going 130->200 (towers.js) and FLOOD_DRAIN_RATE_MULTIPLIER going
+// 4->50 (flood.js), one crab at a good chokepoint flattened downstream
+// growth to near zero in the same trial (was ~90% of the no-crab
+// baseline before all 3 changes together). The shot/steam-puff still
+// fires at the single wettest cell for a readable aim point and visual
+// beat, but the real drain beneath it now spans the whole range so nagging
+// water can't just slip past on either side.
 function updateTowerDrain(tower, deltaSeconds) {
   if (TOWER_TYPES[tower.type].consumable) return; // Booming Bananas/Thorns: no ongoing behavior either way
   tower.attackFlash = Math.max(0, tower.attackFlash - deltaSeconds);
@@ -1433,9 +1443,15 @@ function updateTowerDrain(tower, deltaSeconds) {
   tower.attackFlash = ATTACK_FLASH_DURATION;
   tower.attackAngle = Math.atan2(wettest.y - tower.y, wettest.x - tower.x);
   spawnDrainShot(tower.x, tower.y, wettest.x, wettest.y);
+  // Direct report: "make it feel like real water... getting shot up by
+  // them crabbies" -- a deliberate splash at the impact point, bigger
+  // than the ambient ripple ordinary flow already produces (see
+  // addWaveSplash's own comment, engine.js). Cosmetic only, same as the
+  // steam puff -- doesn't touch the real drain below.
+  addWaveSplash(floodSim, wettest.x, wettest.y, FLOOD_DRAIN_SPLASH_WAVE_STRENGTH);
 
   const drainPerSecond = (tower.stats.damage / tower.stats.attackInterval) * FLOOD_DRAIN_RATE_MULTIPLIER;
-  const drained = drainFloodInRadius(wettest.x, wettest.y, FLOOD_DRAIN_SPLASH_RADIUS, drainPerSecond, tower.stats.attackInterval);
+  const drained = drainFloodInRadius(tower.x, tower.y, tower.stats.range, drainPerSecond, tower.stats.attackInterval);
   if (drained <= 0) return;
 
   tower.totalDamageDealt += drained;

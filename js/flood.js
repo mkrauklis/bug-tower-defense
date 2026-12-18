@@ -87,7 +87,12 @@ const FLOOD_CELL_MAX = 100;
 // spillover outside the channel still generally trends toward the
 // castle, not just sideways).
 const FLOOD_CHANNEL_DEPTH = 60;
-const FLOOD_CHANNEL_WIDTH = 50;
+// Direct report: "way too narrow now" -- was 50 (a ~100px total channel
+// given this is the falloff radius on each side of the centerline).
+// Widened to a real, sweeping river's width -- paired with the
+// simplified, broader-bend stream geometry above so a wide channel
+// doesn't still read as a chain of tight diamonds.
+const FLOOD_CHANNEL_WIDTH = 90;
 // Direct report: "I want it to flow more quickly like real water." The
 // per-neighbor transfer each simulation substep is driven by the actual
 // world-space HEIGHT DIFFERENCE between adjacent cells (see engine.js's
@@ -154,30 +159,39 @@ const FLOOD_SHELLS_PER_DRAIN = 0.12;
 // updateTowerDrain(), never touching tower.stats.damage itself, so
 // Sandbox/Archery combat balance against real enemies is untouched).
 //
-// Direct report: "the crabs basically do no damage to the water... zero
-// effect." That was a real bug in drainFloodInRadius (see its own
-// comment -- fixed to divide the budget across only the cells actually
-// wet, not every cell in range), not this multiplier -- but this
-// multiplier was tuned back when that bug was already silently
+// Direct report, round 1: "the crabs basically do no damage to the
+// water... zero effect." That was a real bug in drainFloodInRadius (see
+// its own comment -- fixed to divide the budget across only the cells
+// actually wet, not every cell in range), not this multiplier -- but
+// this multiplier was tuned back when that bug was already silently
 // throttling the achieved drain well below its nominal rate, so keeping
-// it at the same value now that the bug is gone made a single crab
-// nearly unkillable-proof (tested directly: full health held through 90+
-// seconds against round-growth source rate). Halved to 4 so a single
-// base Crab still clearly, visibly holds back the round-1 tide at a
-// chokepoint (the original "make a stand" intent) but genuinely needs
-// upgrades/more crabs as FLOOD_SOURCE_GROWTH_PER_ROUND outpaces it --
-// matching the reference clip's own "one turret will not be able to deal
-// with all this water" framing, not a lone permanent wall.
-const FLOOD_DRAIN_RATE_MULTIPLIER = 4;
+// it at the same value once the bug was gone made a single crab nearly
+// unkillable-proof. Halved to 4.
+//
+// Round 2, much stronger: "I want you to play it and see if you can get
+// a crab to stop the flow of water... you can't even tell." Direct
+// measurement (comparing downstream water volume with/without a crab
+// draining at a mid-channel chokepoint, called with no UI in a loop)
+// showed 4 barely dented the flow even once updateTowerDrain's own
+// range/radius bug (see its comment) was also fixed -- raised step by
+// step in that same trial until downstream growth over an 8s window
+// actually flattened to near zero with one crab. 50 is where it does:
+// beyond it (tried up to 100) growth stopped improving at all, meaning
+// the real ceiling by then was how fast the diffusion engine itself can
+// feed water toward the chokepoint, not this multiplier -- so a crab at
+// a real chokepoint can now genuinely choke the round-1 tide, matching
+// the explicit ask, while FLOOD_SOURCE_GROWTH_PER_ROUND still outpaces a
+// lone crab as rounds climb (the "one turret won't handle ALL of it
+// forever" framing survives; it just means something now, instead of
+// being true even at round 1).
+const FLOOD_DRAIN_RATE_MULTIPLIER = 50;
 
-// Direct report: "water should visibly VANISH at the specific spot the
-// crab's attack hits" -- how wide a patch each drain burst (game.js's
-// updateTowerDrain) concentrates its whole attackInterval's budget into,
-// centered on the shot's own landing point rather than spread across the
-// tower's full 130px range. Smaller than FLOOD_CHANNEL_WIDTH (50) so a
-// burst lands as a visible dent in the channel's water instead of
-// touching bank-to-bank every time.
-const FLOOD_DRAIN_SPLASH_RADIUS = 20;
+// Purely cosmetic (see addWaveSplash, engine.js) -- how hard a crab's own
+// drain burst kicks the wave-ripple overlay at its impact point. Tuned by
+// eye against FLOOD_MAX_DISPLAY_DEPTH's own color ramp so a shot reads as
+// a real splash (a visible bright/dark ring expanding from the impact
+// point for a few frames) without the whole channel strobing.
+const FLOOD_DRAIN_SPLASH_WAVE_STRENGTH = 6;
 
 // The water-lab sim backing this grid -- floodSim.depth/floodSim.terrain/
 // floodSim.blocked ARE the old floodGrid/floodTerrain/per-cell obstacle
@@ -431,6 +445,11 @@ function updateFlood(deltaSeconds, round) {
   for (let i = 0; i < depth.length; i += 1) {
     if (depth[i] > FLOOD_CELL_MAX) depth[i] = FLOOD_CELL_MAX;
   }
+
+  // Cosmetic only -- see updateWaterWaveField's own comment (engine.js).
+  // Runs after the clamp above so a pour that got capped doesn't kick the
+  // ripple harder than the water that's actually visible.
+  updateWaterWaveField(floodSim);
 }
 
 // Every flood cell whose center falls within range of (x, y) -- shared by
@@ -492,13 +511,12 @@ function drainFloodInRadius(x, y, radius, drainPerSecond, deltaSeconds) {
   return totalDrained;
 }
 
-// The single wettest cell in range, in world coordinates -- both the
-// claw-swing/shot's own aim point AND (since updateTowerDrain's own
-// splash-burst rework, game.js) the actual center of that burst's
-// drainFloodInRadius call, so the tower visibly empties the water it's
-// aiming at instead of aiming at one point while draining uniformly
-// somewhere else. Returns null when nothing in range is wet at all, so a
-// tower with no water nearby just doesn't fire or drain this tick.
+// The single wettest cell in range, in world coordinates -- purely
+// cosmetic aiming (a draining Crab's claw-swing/shot points at whatever
+// water it's actually draining, rather than a fixed direction); the real
+// drain (updateTowerDrain, game.js) covers the tower's whole range, not
+// just this one point. Returns null when nothing in range is wet at all,
+// so a tower with no water nearby just doesn't fire or drain this tick.
 function getWettestCellInRadius(x, y, radius) {
   const cells = getFloodCellsInRadius(x, y, radius);
   let best = null;

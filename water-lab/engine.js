@@ -135,6 +135,16 @@ function createWaterSim(cols, rows, cellSize) {
     blocked: new Uint8Array(size),    // 1 = impassable (future obstacle support -- unused by the lab UI today, kept so this engine is already obstacle-ready for the real game)
     depth: new Float32Array(size),    // current water depth, unclamped (no tier ceiling -- a pool can keep getting deeper)
     delta: new Float32Array(size),    // this tick's scratch transfer buffer (double-buffered against `depth` -- see stepWaterSim)
+    // Cosmetic wave/ripple overlay -- see updateWaterWaveField's own
+    // comment. waveA/waveB are the two-buffer ripple's height history
+    // (swapped every update, never both "current" at once); prevDepthForWave
+    // is last update's depth snapshot, diffed against the live depth each
+    // call to find out where/how hard to kick the ripple. None of these
+    // three are read by anything gameplay-authoritative -- only by
+    // rendering.
+    waveA: new Float32Array(size),
+    waveB: new Float32Array(size),
+    prevDepthForWave: new Float32Array(size),
     // Active-cell bookkeeping: only cells in `activeList` are examined for
     // outflow each tick. `activeFlags`/`nextActiveFlags` exist purely to
     // dedupe pushes into the matching list in O(1); both pairs get
@@ -246,6 +256,9 @@ function resetWater(sim) {
   sim.activeList.length = 0;
   sim.nextActiveFlags.fill(0);
   sim.nextActiveList.length = 0;
+  sim.waveA.fill(0);
+  sim.waveB.fill(0);
+  sim.prevDepthForWave.fill(0);
 }
 
 // Marks a cell as needing consideration on the NEXT call to
@@ -817,4 +830,71 @@ function stepWaterSim(sim, deltaSeconds, flowRate) {
     const stillActive = stepWaterSimOnce(sim, equalizeFactor);
     if (!stillActive) break; // fully settled -- no point spending the remaining substeps
   }
+}
+
+// Direct report: "make the water slosh. Give it momentum. Give it
+// surface tension... make it feel like real water sloshing around and
+// getting shot up by them crabbies." stepWaterSim above is pure
+// diffusion -- every tick moves straight toward the current local
+// equilibrium with no memory of how it got there, which is exactly right
+// for gameplay (flow/choking/damage all need to stay predictable and
+// tunable) but reads as flat and lifeless, since nothing ever overshoots
+// or rings. Reworking the authoritative depth field itself into a real
+// shallow-water-with-velocity model would fix that at the source, but
+// it's a much bigger, riskier rewrite than a "feel" pass calls for --
+// instead this is a SEPARATE cosmetic height field layered on top purely
+// for rendering (water-depth-render.js samples it alongside depth) --
+// depth itself, and everything that reads it (flow, drain, castle
+// damage), is completely untouched by any of this.
+//
+// Classic two-buffer "ripple" technique (the same trick behind old
+// interactive-water/plasma demos): each update, a cell's new height is
+// (the average of its 4 neighbors' CURRENT heights) doubled, minus its
+// own height from the PREVIOUS update, then damped. That "minus the
+// previous update" term is what gives a ripple real inertia -- a crest
+// doesn't just flatten out, it overshoots into a trough and rings back a
+// few times before settling, unlike a plain blur which only ever smooths
+// monotonically toward flat. Driven by diffing this update's depth
+// against last update's snapshot, so ANY depth change -- the pipe
+// pouring, a wavefront advancing over dry ground, a crab's drain burst
+// pulling water away -- naturally kicks the surface instead of needing
+// every caller to remember to report it.
+const WATER_WAVE_DAMPING = 0.985;
+const WATER_WAVE_INJECT_GAIN = 0.6;
+
+function updateWaterWaveField(sim) {
+  const { cols, rows, depth, prevDepthForWave } = sim;
+  let { waveA, waveB } = sim;
+  const n = cols * rows;
+  for (let i = 0; i < n; i += 1) {
+    const d = depth[i] - prevDepthForWave[i];
+    if (d !== 0) waveA[i] += d * WATER_WAVE_INJECT_GAIN;
+  }
+  for (let row = 0; row < rows; row += 1) {
+    const rowOffset = row * cols;
+    for (let col = 0; col < cols; col += 1) {
+      const idx = rowOffset + col;
+      const left = col > 0 ? waveA[idx - 1] : waveA[idx];
+      const right = col < cols - 1 ? waveA[idx + 1] : waveA[idx];
+      const up = row > 0 ? waveA[idx - cols] : waveA[idx];
+      const down = row < rows - 1 ? waveA[idx + cols] : waveA[idx];
+      const next = ((left + right + up + down) * 0.5 - waveB[idx]) * WATER_WAVE_DAMPING;
+      waveB[idx] = Number.isFinite(next) ? next : 0;
+    }
+  }
+  sim.waveA = waveB;
+  sim.waveB = waveA;
+  prevDepthForWave.set(depth);
+}
+
+// A deliberate, one-shot splash -- much bigger than the ambient ripple
+// ordinary flow already produces via updateWaterWaveField's own depth-
+// diffing, so a crab's drain burst (game.js's updateTowerDrain) reads as
+// a real "shot up" splash at the impact point, not just extra ambient
+// shimmer indistinguishable from the current already sloshing nearby.
+// Negative strength (a dip, not a bump) -- a drain pulls water away.
+function addWaveSplash(sim, x, y, strength) {
+  const { col, row } = worldToWaterCell(sim, x, y);
+  if (!waterInBounds(sim, col, row)) return;
+  sim.waveA[waterCellIndex(sim, col, row)] -= strength;
 }

@@ -447,13 +447,17 @@ const SAND_CASTLE_SPAWN_EDGE = { x1: -10, y1: 60, x2: -10, y2: 580 };
 // goal" hack. Winds through the open middle band of the beach (y
 // 250-350ish) so it reads as a real meander and doesn't cut straight
 // through SAND_CASTLE_DRIFTWOOD's own clusters near the top/bottom edges.
+//
+// Direct report: "way too narrow now and too zigzaggy" -- this used to
+// alternate direction every ~160px (7 points, 5 bends) which read as a
+// tight zigzag rather than a real river meander, especially now that
+// FLOOD_CHANNEL_WIDTH (below) is wider -- a wide channel snapping
+// direction every 160px looked more like a chain of diamonds than a
+// sweeping curve. Down to 2 broad bends over the same span instead.
 const SAND_CASTLE_STREAM = [
   { x: 0, y: 300 },
-  { x: 160, y: 260 },
-  { x: 320, y: 340 },
-  { x: 480, y: 250 },
-  { x: 640, y: 350 },
-  { x: 780, y: 300 },
+  { x: 280, y: 210 },
+  { x: 560, y: 390 },
   { x: SAND_CASTLE_GOAL.x, y: SAND_CASTLE_GOAL.y },
 ];
 

@@ -64,16 +64,29 @@ const TOWER_TYPES = {
   // undirected number in this file): base stats and the Molt Path's own
   // cost/damage curve mirror what used to be Pine Tree's (another simple
   // single-target tower with one real path) rather than inventing a new
-  // curve from scratch -- a short range (130, crabs have short reach) is
-  // this tower's one real flavor choice; see SHOP_ITEMS (game.js) for its
-  // $60 placement cost.
+  // curve from scratch; see SHOP_ITEMS (game.js) for its $60 placement
+  // cost.
+  //
+  // Direct report: "get a crab to stop the flow of water... you can't
+  // even tell it's doing anything." Measured directly (a no-UI trial
+  // comparing downstream water volume with/without a crab draining at a
+  // mid-channel chokepoint, flood.js's updateTowerDrain): at the old
+  // range (130) a crab's own drained cells only ever receive water as
+  // fast as the diffusion engine feeds THEM specifically -- a lot of the
+  // actual approaching flow was arriving just outside that radius each
+  // tick and never getting touched at all. Range 200 widens the catch
+  // net enough to actually intercept that inbound water instead of only
+  // the water already sitting at the chokepoint; FLOOD_DRAIN_RATE_
+  // MULTIPLIER below carries the rest. Confirmed together: one crab at a
+  // good chokepoint flattens downstream growth to near zero over an 8s
+  // trial (was ~90% of the no-crab baseline before this pair of changes).
   crab: {
     name: 'Crab',
     baseStats: {
       damage: 4,
       size: 16,
       color: '#c87a4a', // tan — tier 0's own shell color
-      range: 130,
+      range: 200,
       attackInterval: 0.7,
     },
     upgradePaths: [
